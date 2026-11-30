@@ -1498,6 +1498,9 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   sha256 `c382bd70…e632e9`，`versionCode=1076`；
   已装到 `192.168.5.16:45195`（`dumpsys` 核对 `versionCode=1076`、`versionName=0.1.76`），
   未启动、测试由用户自测。
+- 分支合并：2026-11-30 21:26 `feat/nav-player-spin-and-fly` 以 **fast-forward** 并入 `main`
+  （`38a1f42..ac1b0b4`，0.2.20 一笔：播放器图标绕中轴自转 + 详情点音频「图标飞进播放器后才开播」），
+  合并后 207 例单测仍全过；源分支保留未删，已随 `main` 一起推到远端。
 - 分支合并：2026-11-30 20:44 `feat/player-marquee-sleep-timer` 以 **fast-forward** 并入 `main`
   （`57f1307..889d589`，0.2.13~0.2.18 共 6 笔：跑马灯三次修正 → 撤销、行尾扩展名、
   详情弹框滑动修复、定时关闭）；随后的 0.2.19（恢复内容区下拉）与合并记录本身直接提交在 `main`，
