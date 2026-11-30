@@ -98,6 +98,15 @@ fun SheetPanel(
     /** 带子以外区域是否接管下拉：详情 = 列表是否已在顶部；播放列表同理。 */
     atTop: () -> Boolean = { true },
     /**
+     * 带子以外（内容区）是否**允许**接管下拉关框。
+     *
+     * 2026-11-30 起详情弹框传 `false`：内容区永远留给列表滚动。
+     * 原因是接管门槛只有 6dp，手指起手时的轻微下移就会被判成「下拉关闭」，
+     * 一旦接管整轮手势都不再还给列表 —— 表现就是「弹框刚打开时上下滑动没反应」。
+     * 关框仍可走顶部白条下拉 / 点框外空白 / 系统返回键。
+     */
+    pullFromContent: Boolean = true,
+    /**
      * 内层是否正在自带拖拽（播放列表的长按排序）。为 true 时整轮手势让给内层：
      * 既不接管下拉关闭，也不替它吃掉事件 —— 否则往下拖排序项会一边排序一边把框拉下去，
      * 甚至因为这里的 `consume()` 让内层的拖拽判定被 cancel。
@@ -127,6 +136,7 @@ fun SheetPanel(
         var offsetPx by remember { mutableFloatStateOf(panelHeightPx) }
         var closing by remember { mutableStateOf(false) }
         val atTopNow by rememberUpdatedState(atTop)
+        val contentPullNow = rememberUpdatedState(pullFromContent)
         val suppressedNow by rememberUpdatedState(dragSuppressed)
         val dismissNow by rememberUpdatedState(onDismiss)
         val scrimInteraction = remember { MutableInteractionSource() }
@@ -226,7 +236,7 @@ fun SheetPanel(
                                                 dragY = downRun,
                                                 dragX = run.crossRun,
                                                 slop = slopPx,
-                                                atTop = atTopNow(),
+                                                atTop = contentPullNow.value && atTopNow(),
                                                 interactive = !closing,
                                                 fromZone = fromZone,
                                             )
@@ -238,7 +248,9 @@ fun SheetPanel(
                                         } else {
                                             // 明确往下拉才替列表吃掉这几帧，免得列表先 overscroll 拉一下；
                                             // 向上 / 横向一律放行，列表照常滚、相关推荐照常横滑
-                                            if ((fromZone || atTopNow()) && SheetDrag.pullFrame(dy, dx)) {
+                                            if ((fromZone || (contentPullNow.value && atTopNow())) &&
+                                                SheetDrag.pullFrame(dy, dx)
+                                            ) {
                                                 change.consume()
                                             }
                                             continue

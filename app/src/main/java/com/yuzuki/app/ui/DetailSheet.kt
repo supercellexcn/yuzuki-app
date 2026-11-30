@@ -63,6 +63,10 @@ fun DetailSheet(
         topInset = topInset,
         dragZoneHeight = SheetTokens.GrabberArea,
         atTop = atTop,
+        // 内容区不再接管下拉（2026-11-30）：此前门槛只有 6dp，手指起手时的轻微下移就被判成
+        // 「下拉关框」，整轮手势不再还给列表，表现为「弹框刚打开时上下滑动没反应」。
+        // 关框改由顶部白条下拉 / 点框外空白 / 系统返回键负责。
+        pullFromContent = false,
         grabber = true,
     ) { _ ->
         content()

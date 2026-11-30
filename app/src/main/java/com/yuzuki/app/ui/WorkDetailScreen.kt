@@ -632,19 +632,21 @@ private fun FileRow(
                     .background(WebColors.Border),
             )
         }
-        // 长按出的全名气泡：锚点是本行，浮在行的正上方；
-        // 只这一个浮层，点外部 / 自动超时都会由 FileListBlock 收起。
+        // 长按出的全名气泡：锚点是本行，浮在行的正上方；3 秒自动收起。
+        // 这里**不能**用 focusable = true：那会新开一个抢焦点的窗口，把整个弹框的触摸都拦下来，
+        // 气泡挂着的 3 秒里列表上下都滑不动（0.2.17 的实测问题）。非 focusable 只拦气泡自己那一小块。
         if (showTip) {
             Popup(
                 popupPositionProvider = AboveAnchorProvider,
                 onDismissRequest = onDismissTip,
-                properties = PopupProperties(focusable = true),
+                properties = PopupProperties(focusable = false),
             ) {
                 Text(
                     file.filename,
                     fontSize = 13.sp,
                     color = WebColors.Text,
                     modifier = Modifier
+                        .clickable(onClick = onDismissTip)
                         .widthIn(max = 320.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(WebColors.panel(null, 1f))

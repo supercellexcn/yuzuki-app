@@ -20,6 +20,17 @@ class SheetDragTest {
     }
 
     @Test
+    fun 详情弹框内容区永不接管下拉() {
+        // 2026-11-30：DetailSheet 传 pullFromContent = false，等价于 atTop 恒为 false。
+        // 内容区任何下拉都放行给列表（之前 6dp 门槛会被起手抖动触发，整轮手势不再还给列表）。
+        assertFalse(SheetDrag.canStart(dragY = 300f, dragX = 0f, slop = slop, atTop = false))
+        // 顶部带子仍然可以拉，关框不受影响
+        assertTrue(
+            SheetDrag.canStart(dragY = 40f, dragX = 4f, slop = slop, atTop = false, fromZone = true),
+        )
+    }
+
+    @Test
     fun 顶部带子按下时任何滚动位置都能拉() {
         // 2026-11-25：按住白条 / 标题栏下拉就能关框，不必先把内容滚回顶部
         assertTrue(
