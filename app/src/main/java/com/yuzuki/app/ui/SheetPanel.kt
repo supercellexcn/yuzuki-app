@@ -98,15 +98,6 @@ fun SheetPanel(
     /** 带子以外区域是否接管下拉：详情 = 列表是否已在顶部；播放列表同理。 */
     atTop: () -> Boolean = { true },
     /**
-     * 带子以外（内容区）是否**允许**接管下拉关框。
-     *
-     * 2026-11-30 起详情弹框传 `false`：内容区永远留给列表滚动。
-     * 原因是接管门槛只有 6dp，手指起手时的轻微下移就会被判成「下拉关闭」，
-     * 一旦接管整轮手势都不再还给列表 —— 表现就是「弹框刚打开时上下滑动没反应」。
-     * 关框仍可走顶部白条下拉 / 点框外空白 / 系统返回键。
-     */
-    pullFromContent: Boolean = true,
-    /**
      * 内层是否正在自带拖拽（播放列表的长按排序）。为 true 时整轮手势让给内层：
      * 既不接管下拉关闭，也不替它吃掉事件 —— 否则往下拖排序项会一边排序一边把框拉下去，
      * 甚至因为这里的 `consume()` 让内层的拖拽判定被 cancel。
@@ -124,6 +115,8 @@ fun SheetPanel(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val slopPx = with(density) { SheetTokens.DragSlop.toPx() }
+    // 内容区（带子以外）的接管门槛：明显大于起手抖动，但小于一屏 1/10，不影响关框手感
+    val contentSlopPx = with(density) { SheetTokens.ContentDragSlop.toPx() }
     val insetPx = with(density) { topInset.toPx() }
     val zonePx = with(density) { dragZoneHeight.toPx() }
 
@@ -136,7 +129,6 @@ fun SheetPanel(
         var offsetPx by remember { mutableFloatStateOf(panelHeightPx) }
         var closing by remember { mutableStateOf(false) }
         val atTopNow by rememberUpdatedState(atTop)
-        val contentPullNow = rememberUpdatedState(pullFromContent)
         val suppressedNow by rememberUpdatedState(dragSuppressed)
         val dismissNow by rememberUpdatedState(onDismiss)
         val scrimInteraction = remember { MutableInteractionSource() }
@@ -232,11 +224,15 @@ fun SheetPanel(
                                         // 每一帧重新判一次（不做「本轮放弃」的粘性标志）：
                                         // 先上划再下滑时，atTop 是在手势中途才变 true 的，必须还能接管；
                                         // 而位移已经是「这一段向下运动」的量，不会带着历史距离。
+                                        // 内容区用更大的起手门槛：6dp 太浅，手指一按稍微下移就被
+                                        // 判成「下拉关框」，整轮手势不再还给列表（0.2.18 前的实测问题）。
+                                        // 带子里仍用小门槛，白条下拉依旧灵敏。
+                                        val startSlop = if (fromZone) slopPx else contentSlopPx
                                         if (SheetDrag.canStart(
                                                 dragY = downRun,
                                                 dragX = run.crossRun,
-                                                slop = slopPx,
-                                                atTop = contentPullNow.value && atTopNow(),
+                                                slop = startSlop,
+                                                atTop = atTopNow(),
                                                 interactive = !closing,
                                                 fromZone = fromZone,
                                             )
@@ -248,13 +244,22 @@ fun SheetPanel(
                                         } else {
                                             // 明确往下拉才替列表吃掉这几帧，免得列表先 overscroll 拉一下；
                                             // 向上 / 横向一律放行，列表照常滚、相关推荐照常横滑
-                                            if ((fromZone || (contentPullNow.value && atTopNow())) &&
+                                            if ((fromZone || atTopNow()) &&
                                                 SheetDrag.pullFrame(dy, dx)
                                             ) {
                                                 change.consume()
                                             }
                                             continue
                                         }
+                                    }
+                                    // 接管后手指又明显往上：用户其实是想滚列表。
+                                    // 立刻放弃下拉、把框弹回并停止 consume，后续帧交给列表，
+                                    // 免得「想上滑看一眼」被整轮吞掉（也不会留下半个位移）。
+                                    if (run.reversedUp(y, slopPx)) {
+                                        dragging = false
+                                        offsetPx = 0f
+                                        run.anchorAt(y)
+                                        continue
                                     }
                                     offsetPx = run.offsetOf(y, panelHeightPx)
                                     change.consume()

@@ -561,16 +561,21 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
 
 - **根因 1：内容区下拉关框抢手势**。`SheetPanel` 的接管门槛 `SheetTokens.DragSlop = 6.dp`，
   手指起手时轻微下移就满足 `canStart`，一旦接管整轮手势都不再还给列表（没有交还机制），
-  表现为「弹框刚打开时上下滑动没反应」。现在 `SheetPanel` 新增 `pullFromContent: Boolean = true`，
-  `DetailSheet` 传 `false`：**详情内容区永远留给列表滚动**，关框只走顶部白条下拉 / 点框外空白 / 返回键。
-  播放列表弹层保持 `true`（用户要求暂时不动）。
+  表现为「弹框刚打开时上下滑动没反应」。
+  - 0.2.18 先试过「内容区完全不接管」，用户立刻反馈**下滑关不掉框** —— 只剩 18dp 白条能拉，太难按。
+    0.2.19 改回「内容区可以拉」，但用两个约束把误判压住：
+    ① 内容区门槛抬到 `SheetTokens.ContentDragSlop = 18.dp`（带子里仍 6dp，白条下拉保持灵敏）；
+    ② **接管后手指反向往上超过 6dp 就作废本轮**（`SheetDrag.Run.reversedUp`）：框弹回、不再 consume，
+       后续帧交还列表，不会出现「想上滑看一眼却整轮被拖框吞掉」。
+  - 结论：弹层下拉关闭不能一刀切关掉（用户依赖它），要靠「更大门槛 + 反向放弃」区分意图。
 - 写成员时注意：`val x by rememberUpdatedState(...)` 定义在 `BoxWithConstraints` 作用域里、
   却被 `pointerInput` 的 suspend lambda 引用时，Kotlin 报 `Unresolved reference`
   （同文件的 `suppressedNow` 反而正常）；改成 `val x = rememberUpdatedState(...)` + `x.value` 即可。
 - **根因 2：全名气泡抢窗口触摸**。0.2.17 的气泡用了 `PopupProperties(focusable = true)`，
   会新开一个抢焦点的窗口，气泡挂着的 3 秒里整个弹框都滑不动。改为 `focusable = false`：
   只拦气泡自己那一小块；点气泡本身也关（`clickable`），3 秒自动收起照旧。
-- 回归：`SheetDragTest` 新增 1 例「详情弹框内容区永不接管下拉」（`:app:testDebugUnitTest` **200 例全过**）。
+- 回归：`SheetDragTest` 扩到「内容区用更大门槛才接管」「接管后反向即放弃本轮」两例
+  （`:app:testDebugUnitTest` **201 例全过**）。
 - Release `0.2.18`：`yuzuki-0.2.18-1130-2038.apk` + `yuzuki-latest.apk`，
   sha256 `1737e9e2…f29ea69`（`versionCode=1097`），已 `adb install -r` 并核对版本，未启动、测试由用户自测。
 - Release `0.2.17` 已构建并发布共享：`yuzuki-0.2.17-1130-2030.apk` + `yuzuki-latest.apk`，

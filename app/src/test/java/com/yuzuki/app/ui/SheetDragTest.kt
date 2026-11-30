@@ -20,14 +20,28 @@ class SheetDragTest {
     }
 
     @Test
-    fun 详情弹框内容区永不接管下拉() {
-        // 2026-11-30：DetailSheet 传 pullFromContent = false，等价于 atTop 恒为 false。
-        // 内容区任何下拉都放行给列表（之前 6dp 门槛会被起手抖动触发，整轮手势不再还给列表）。
-        assertFalse(SheetDrag.canStart(dragY = 300f, dragX = 0f, slop = slop, atTop = false))
-        // 顶部带子仍然可以拉，关框不受影响
-        assertTrue(
-            SheetDrag.canStart(dragY = 40f, dragX = 4f, slop = slop, atTop = false, fromZone = true),
-        )
+    fun 接管后手指反向往上则放弃本轮下拉() {
+        // 2026-11-30：接管时锚点定在手指位置；往上越过 slop 说明用户想滚列表，
+        // 本轮下拉作废（框弹回 + 后续帧不再 consume），不再整轮吞掉手势。
+        val run = SheetDrag.Run(100f)
+        run.anchorAt(100f)
+        assertFalse(run.reversedUp(y = 95f, threshold = slop))
+        assertTrue(run.reversedUp(y = 80f, threshold = slop))
+        // 继续往下拉不算反向
+        assertFalse(run.reversedUp(y = 160f, threshold = slop))
+    }
+
+    @Test
+    fun 内容区要用明显更大的门槛才接管() {
+        // 内容区门槛 18dp（≈ 3 倍 DragSlop）：起手抖动不该被当成下拉关框，
+        // 明确向下拉过门槛才接管；列表没到顶永远放行给列表。
+        val contentSlop = slop * 3f
+        assertFalse(SheetDrag.canStart(dragY = 10f, dragX = 0f, slop = contentSlop, atTop = true))
+        assertFalse(SheetDrag.canStart(dragY = slop, dragX = 0f, slop = contentSlop, atTop = true))
+        assertTrue(SheetDrag.canStart(dragY = contentSlop + 6f, dragX = 0f, slop = contentSlop, atTop = true))
+        assertFalse(SheetDrag.canStart(dragY = 300f, dragX = 0f, slop = contentSlop, atTop = false))
+        // 带子仍用老门槛，白条下拉依旧灵敏
+        assertTrue(SheetDrag.canStart(dragY = slop + 4f, dragX = 0f, slop = slop, atTop = false, fromZone = true))
     }
 
     @Test

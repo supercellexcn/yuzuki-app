@@ -65,6 +65,14 @@ object SheetDrag {
             if (heightPx <= 0f) return 0f
             return (y - anchorY).coerceIn(0f, heightPx)
         }
+
+        /**
+         * 接管之后手指又明显往上滑（相对接管锚点超过 [threshold]）。
+         *
+         * 说明用户其实是想滚列表，本轮下拉应该立刻作废：把框弹回去、不再消费事件，
+         * 否则「想上滑看一眼」会被拖框吞掉整轮。
+         */
+        fun reversedUp(y: Float, threshold: Float): Boolean = y < anchorY - threshold
     }
 
     /**
