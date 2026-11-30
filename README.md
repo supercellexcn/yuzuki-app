@@ -1457,6 +1457,9 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   sha256 `c382bd70…e632e9`，`versionCode=1076`；
   已装到 `192.168.5.16:45195`（`dumpsys` 核对 `versionCode=1076`、`versionName=0.1.76`），
   未启动、测试由用户自测。
+- 分支合并：2026-11-30 20:44 `feat/player-marquee-sleep-timer` 以 **fast-forward** 并入 `main`
+  （`57f1307..889d589`，0.2.13~0.2.18 共 6 笔：跑马灯三次修正 → 撤销、行尾扩展名、
+  详情弹框滑动修复、定时关闭），合并后 200 例单测仍全过；源分支保留未删。
 - 分支合并：2026-11-25 17:26 `feat/detail-sheet` 以 **fast-forward** 并入 `main`
   （`c6ab802..c5e4b9d`，0.1.67~0.1.76 共 14 笔一次性进主干），合并后 169 例单测仍全过，
   `origin/main` 与本地一致；源分支保留未删。
