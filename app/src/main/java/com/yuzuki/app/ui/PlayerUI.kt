@@ -42,7 +42,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +82,6 @@ import com.yuzuki.app.data.FilterCond
 import com.yuzuki.app.data.MediaFile
 import com.yuzuki.app.data.Work
 import com.yuzuki.app.playback.PlaybackController
-import com.yuzuki.app.playback.QueueMath
 import com.yuzuki.app.playback.RepeatMode
 import com.yuzuki.app.ui.theme.LocalAppearance
 import com.yuzuki.app.ui.theme.ShapeTag
@@ -91,7 +89,6 @@ import com.yuzuki.app.ui.theme.SheetTokens
 import com.yuzuki.app.ui.theme.WebColors
 import com.yuzuki.app.ui.theme.pillTextStyle
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -541,20 +538,21 @@ fun FullscreenPlayer(
 
         // ---- 播放列表（底部 55%，顶部圆角 12）----
         if (playlistVisible && item != null) {
-            // 拖拽排序（视觉位移版）：拖动期间**队列顺序一个字都不改**，被拖行靠 translationY 跟手，
-            // 中间的行整体让位一个行高；松手才按「起始下标 → 落点下标」提交一次。
-            //
-            // 为什么不边拖边换位：每换一次位 LazyColumn 就要重新布局，位移补偿又依赖
-            // 「layoutInfo 已反映这次换位」的时序；贴边自动滚动时每帧都在写位移，
-            // 时序一旦错开就是「跳一行再回来」的抖动，换位下标配错时行还会被搬走、帧循环
-            // 找不到它 → 拖动当场结束（就是用户说的「莫名被放下」）。顺序不动就没有可抖的东西。
+            // 拖动排序（跟手换位版，2026-11-30 重做）：
+            // 旧实现是「队列顺序一个字都不改、只靠 translationY 跟手」。它有个死角 ——
+            // 被拖行的**布局槽位**始终停在原下标，贴边自动滚动时槽位被推出可视区，
+            // LazyColumn 一回收这一行，它的 pointerInput 就没了，手势当场 cancel
+            // （用户看到的「拖到最上面、按住的那项消失后就脱手」；平移量夹在可视区内也救不了，
+            // 因为夹住的是绘制的行，不是布局槽位）。
+            // 现在让槽位追着视觉位置走：跨过半行就把队列里的位置真换过去，位移只剩 ±半行的残差
+            // （归一化见 PlaylistSlotMath），槽位永远在可视区内，行不会被回收，手势也就不会断。
             val dragQueue = remember { mutableStateListOf<MediaFile>().apply { addAll(state.queue) } }
             var dragId by remember { mutableStateOf<Long?>(null) }
-            var dragFrom by remember { mutableIntStateOf(-1) }
-            var dragTo by remember { mutableIntStateOf(-1) }
+            // 被拖行相对自己槽位的绘制位移（绝对值 ≤ 半行，换位后立刻归零重算）
             var dragOffset by remember { mutableFloatStateOf(0f) }
-            // 行高（让位步长）：被拖行实测高度，行都是单行文本等高
-            var dragRowSize by remember { mutableIntStateOf(0) }
+            // 被拖行「想待的位置」（列表可视区坐标里的顶边）：手指位移只改它，
+            // 换位后再反算出 dragOffset，两者始终自洽
+            var dragVisualY by remember { mutableFloatStateOf(0f) }
             val density = LocalDensity.current
             val edgePx = with(density) { 56.dp.toPx() }
             val rollStepPx = with(density) { 9.dp.toPx() }
@@ -566,65 +564,64 @@ fun FullscreenPlayer(
                     dragQueue.addAll(state.queue)
                 }
             }
-            // 把被拖行的绘制位移夹在列表可视区内：跑出 viewport 会被 LazyColumn 裁掉，
-            // 行一消失手势就跟着断（用户看到的就是「刚拖上去就弹回原位」）
-            fun clampOffset(raw: Float, start: Int, end: Int, offset: Int, size: Int): Float {
-                val minOffset = (start - offset).toFloat()
-                val maxOffset = (end - size - offset).toFloat()
-                return raw.coerceIn(minOf(minOffset, maxOffset), maxOf(minOffset, maxOffset))
+            // 把被拖行在队列里的位置换到 [to]（槽位跟手，不是让位）
+            fun moveWithin(id: Long, to: Int) {
+                val from = dragQueue.indexOfFirst { it.id == id }
+                if (from < 0 || from == to || to !in dragQueue.indices) return
+                dragQueue.add(to, dragQueue.removeAt(from))
             }
-            // 拖动期间每帧一轮：夹位移 → 算落点 → 贴边自动滚动。只写状态，不动列表顺序。
+            // 拖动期间每帧一轮：夹视觉位置 → 按半行归一化换位 → 贴边自动滚动。
+            // 顺序在拖动过程中就跟着改（不再等松手），这样槽位永远在可视区内。
             LaunchedEffect(dragId) {
                 val id = dragId ?: return@LaunchedEffect
                 if (dragQueue.isEmpty()) return@LaunchedEffect
                 while (true) {
                     withFrameNanos { }
                     val info = playlistState.layoutInfo
-                    val visible = info.visibleItemsInfo
-                    // 找不到就等下一帧：这里绝不能结束拖动，否则偶发的一帧异常就会「莫名被放下」
-                    val dragged = visible.firstOrNull { it.key == id } ?: continue
-                    dragRowSize = dragged.size
-                    dragOffset = clampOffset(
-                        raw = dragOffset,
-                        start = info.viewportStartOffset,
-                        end = info.viewportEndOffset,
-                        offset = dragged.offset,
-                        size = dragged.size,
+                    // 找不到就等下一帧：换位那一帧布局还没更新，绝不能就此结束拖动
+                    val dragged = info.visibleItemsInfo.firstOrNull { it.key == id } ?: continue
+                    if (dragged.size <= 0) continue
+                    // 行高就是换位步长：行都是单行文本等高，取被拖行的实测高
+                    val rowH = dragged.size.toFloat()
+                    // 手指想让它待在哪儿（可视区坐标）；拖出可视区的部分交给自动滚动
+                    dragVisualY = dragVisualY.coerceIn(
+                        info.viewportStartOffset.toFloat(),
+                        (info.viewportEndOffset - dragged.size).toFloat(),
                     )
-                    val center = dragged.offset + dragged.size / 2f + dragOffset
-                    // 落点：视觉中心压在哪一行就落到哪一行。布局恒定，这个判定不会来回跳。
-                    val hit = visible.firstOrNull { center >= it.offset && center < it.offset + it.size }
-                        ?: visible.minByOrNull { abs(center - (it.offset + it.size / 2f)) }
-                    hit?.let { dragTo = it.index.coerceIn(0, dragQueue.lastIndex) }
-                    // 贴住上下边时自动滚动，把前面 / 后面的曲目露出来（滚完补偿位移，行继续贴边跟手）
+                    val cur = dragQueue.indexOfFirst { it.id == id }
+                    if (cur < 0) continue
+                    val slotTop = dragged.offset.toFloat()
+                    // 跨过半行就换一格，残差落回 ±半行（到头了就钉在边上）
+                    val slot = PlaylistSlotMath.settle(
+                        index = cur,
+                        residual = dragVisualY - slotTop,
+                        rowHeight = rowH,
+                        lastIndex = dragQueue.lastIndex,
+                    )
+                    if (slot.index != cur) moveWithin(id, slot.index)
+                    dragOffset = slot.residual
+                    // 换位后槽位顶边整体挪了 (index − cur) 个行高，把「想待的位置」对齐过去
+                    dragVisualY = slotTop + (slot.index - cur) * rowH + slot.residual
+                    // 贴住上下边时自动滚动，把前面 / 后面的曲目露出来：
+                    // 滚动只改槽位，被拖行的视觉位置不动，下一次归一化会继续换位
                     val step = DragAutoScroll.step(
-                        center = center,
+                        center = dragVisualY + rowH / 2f,
                         viewportStart = info.viewportStartOffset,
                         viewportEnd = info.viewportEndOffset,
                         edge = edgePx,
                         maxStep = rollStepPx,
                     )
-                    if (step == 0f) continue
-                    val scrolled = playlistState.scrollBy(step)
-                    if (scrolled != 0f) dragOffset += scrolled
+                    if (step != 0f) playlistState.scrollBy(step)
                 }
             }
-            // 收尾：按「起始 → 落点」提交一次。本地镜像必须先换成新顺序再清拖动状态，
-            // 否则会先用旧顺序渲染一帧（行闪回原位），再被同步 effect 拉回来。
+            // 收尾：顺序在拖动过程中已经改好，这里只把最终顺序交给播放器。
+            // `reorderQueue` 对「同一批文件、顺序没变」会直接忽略，不必自己判重。
             fun commitDrag() {
-                val from = dragFrom
-                val to = dragTo
-                if (from in dragQueue.indices && to in dragQueue.indices && from != to) {
-                    val next = QueueMath.reorder(dragQueue.toList(), from, to)
-                    dragQueue.clear()
-                    dragQueue.addAll(next)
-                    PlaybackController.reorderQueue(next)
-                }
+                val order = dragQueue.toList()
                 dragId = null
-                dragFrom = -1
-                dragTo = -1
                 dragOffset = 0f
                 PlaylistDrag.active = false
+                PlaybackController.reorderQueue(order)
             }
             // 列表被关掉 / 页面销毁时手势随协程一起消失，这里兜底把 Pager 的翻页手势还回去
             DisposableEffect(Unit) {
@@ -642,6 +639,8 @@ fun FullscreenPlayer(
                     playlistState.firstVisibleItemIndex == 0 &&
                         playlistState.firstVisibleItemScrollOffset == 0
                 },
+                // 长按排序期间不许把框往下拉：否则往下拖排序项会顺手把列表关掉
+                dragSuppressed = { PlaylistDrag.active },
                 grabber = true,
             ) { close ->
                 Row(
@@ -670,21 +669,18 @@ fun FullscreenPlayer(
                     state = playlistState,
                     modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp, vertical = 6.dp),
                 ) {
-                    itemsIndexed(dragQueue, key = { _, file -> file.id }) { index, file ->
+                    itemsIndexed(dragQueue, key = { _, file -> file.id }) { _, file ->
                         val playing = file.id == item.file.id
                         val dragging = dragId == file.id
-                        // 让位：被拖行走过的那些行整体挪一个行高（列表顺序不变，只画偏移）。
-                        // 这里读的是 dragFrom / dragTo / dragRowSize，频率远低于每帧位移，
-                        // 每帧变化的 dragOffset 留在 graphicsLayer 里读，避免整列每帧重组。
-                        val slide = if (dragId == null) 0f else {
-                            ReorderSlide.shiftOf(index, dragFrom, dragTo, dragRowSize.toFloat())
-                        }
+                        // 被拖行只画 ±半行的残差（槽位已经跟手换过位置），其余行不做任何让位：
+                        // 队列顺序本身就是最新顺序，让位是布局自己完成的事。
+                        // 每帧变化的只有 dragOffset，留在 graphicsLayer 里读，避免整列每帧重组。
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 // 被拖起来的那一行画在其它行之上，并随手指上下位移
                                 .zIndex(if (dragging) 1f else 0f)
-                                .graphicsLayer { translationY = if (dragging) dragOffset else slide }
+                                .graphicsLayer { translationY = if (dragging) dragOffset else 0f }
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(
                                     when {
@@ -707,12 +703,14 @@ fun FullscreenPlayer(
                                 .pointerInput(file.id) {
                                     detectDragGesturesAfterLongPress(
                                         onDragStart = {
-                                            val from = dragQueue.indexOfFirst { it.id == file.id }
-                                            if (from >= 0) {
+                                            // 行必须已经在本地镜像里（正常情况一定在）
+                                            if (dragQueue.any { it.id == file.id }) {
                                                 dragId = file.id
-                                                dragFrom = from
-                                                dragTo = from
                                                 dragOffset = 0f
+                                                // 起点 = 这一行当前的槽位顶边；之后手指位移只改 dragVisualY
+                                                dragVisualY = playlistState.layoutInfo.visibleItemsInfo
+                                                    .firstOrNull { it.key == file.id }
+                                                    ?.offset?.toFloat() ?: 0f
                                                 // 拖列表期间禁掉横向翻页：手指斜着拖时 Pager 会抢走手势
                                                 PlaylistDrag.active = true
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -720,11 +718,11 @@ fun FullscreenPlayer(
                                         },
                                         onDrag = { change, amount ->
                                             change.consume()
-                                            // 只累加位移；落点 / 滚动全部交给帧循环
-                                            if (dragId != null) dragOffset += amount.y
+                                            // 只累计「想待的位置」；换位 / 滚动全部交给帧循环
+                                            if (dragId != null) dragVisualY += amount.y
                                         },
                                         onDragEnd = { commitDrag() },
-                                        // 手势被打断（系统手势 / 来电）时同样按当前落点提交，别白拖一场
+                                        // 手势被打断（系统手势 / 来电）时同样按当前顺序提交，别白拖一场
                                         onDragCancel = { commitDrag() },
                                     )
                                 }

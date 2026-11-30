@@ -472,6 +472,28 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
 - Release `0.2.7` 已构建并发布共享：`yuzuki-0.2.7-1130-1626.apk` + `yuzuki-latest.apk`，
   sha256 `31334d6b…2c7f8d`（`versionCode=1086`），已 `adb install -r` 到 `192.168.5.16:39697`。
 
+**播放列表拖动排序重做（2026-11-30，0.2.8）**
+
+- **修的 BUG**：① 从下方往最上面拖，按住那项消失后手势脱手；② 按住一项往下拖会把整个列表关掉。
+- ① 的根因：旧实现「拖动期间队列顺序一个字都不改、只靠 `translationY` 跟手」时，
+  被拖行的**布局槽位**始终停在原下标，贴边自动滚动把槽位推出可视区后 LazyColumn 回收这一行，
+  它的 `pointerInput` 随之消失 → 手势 cancel。平移量夹在可视区内救不了（夹住的是绘制的行，不是槽位）。
+  现在改成**换位式**：`dragVisualY` 记「手指想让行待的位置」，每帧用 `PlaylistSlotMath.settle()`
+  把「视觉位置 − 槽位顶边」的残差归一化到 ±半行，越过半行就把队列里的位置真换过去，
+  槽位永远跟着视觉位置、永远在可视区内，行不会被回收。到头（首位 / 末位）时残差直接夹在 ±半行，
+  行钉在边上而不会被画到屏幕外。顺序在拖动过程中就改好，松手只需 `reorderQueue` 提交一次。
+  手感随之从「1:1 跟手」变为「跟到半行就换格」（主流音乐 App 的做法）；`ReorderSlide` 与其用例删除。
+- ② 的根因：`SheetPanel` 的下拉关闭手势在 Initial pass 观察，只看坐标不看内层状态；
+  列表在顶部时（`atTop = true`）往下一拖就接管并驱动 `offsetPx`，松手过 1/4 框高即关框。
+  现在 `SheetPanel` 新增 `dragSuppressed: () -> Boolean`，播放列表传 `{ PlaylistDrag.active }`：
+  长按排序期间整轮跳过接管，也**不 consume**（原先的 `change.consume()` 还会让内层拖拽判定被 cancel）。
+  详情弹框用默认 `false`。
+- 回归用例：`PlaylistSlotMathTest` 8 例（半行内不动、越过半行换一格、一次跨三格、向上换位、
+  首 / 末位钉边、行高未量到、下标越界夹紧）。`:app:testDebugUnitTest` **202 例全过**。
+- Release `0.2.8` 已构建并发布共享：`yuzuki-0.2.8-1130-1642.apk` + `yuzuki-latest.apk`，
+  sha256 `1b335b47…c1c58c95`（`versionCode=1087`），已 `adb install -r` 到 `192.168.5.16:39697`。
+
+
 
 ## 分阶段状态
 
@@ -1072,6 +1094,10 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
 - Release `0.1.61` 已发布共享：`yuzuki-0.1.61-1120-1851.apk` + `yuzuki-latest.apk`，
   与本地 `app-release.apk` 三方 sha256 一致 `84c25a4c…0de4b86`；已装到 `192.168.5.16:42847`
   （`versionCode=1061`、`versionName=0.1.61`），未启动、测试由用户自测。
+
+> 上面这套「顺序不动、只做让位」的实现在 **0.2.8（2026-11-30）已被换位式重写取代**：
+> 它会让被拖行的布局槽位留在原下标、被 LazyColumn 回收后手势中断（拖到最上面必现）。
+> `ui/ReorderSlide.kt` 与 `ReorderSlideTest` 已随删除，现行做法见「播放列表拖动排序重做」一节。
 
 **本次改动（2026-11-20，播放器 Tab 图标重绘 · 分支 `feat/player-note-icon` · 0.1.63）**：
 

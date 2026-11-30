@@ -97,6 +97,12 @@ fun SheetPanel(
     dragZoneHeight: Dp = SheetTokens.GrabberArea,
     /** 带子以外区域是否接管下拉：详情 = 列表是否已在顶部；播放列表同理。 */
     atTop: () -> Boolean = { true },
+    /**
+     * 内层是否正在自带拖拽（播放列表的长按排序）。为 true 时整轮手势让给内层：
+     * 既不接管下拉关闭，也不替它吃掉事件 —— 否则往下拖排序项会一边排序一边把框拉下去，
+     * 甚至因为这里的 `consume()` 让内层的拖拽判定被 cancel。
+     */
+    dragSuppressed: () -> Boolean = { false },
     scrim: Color = SheetTokens.Scrim,
     /** 是否响应系统返回键关框（详情 / 播放列表都要）。 */
     handleBack: Boolean = true,
@@ -121,6 +127,7 @@ fun SheetPanel(
         var offsetPx by remember { mutableFloatStateOf(panelHeightPx) }
         var closing by remember { mutableStateOf(false) }
         val atTopNow by rememberUpdatedState(atTop)
+        val suppressedNow by rememberUpdatedState(dragSuppressed)
         val dismissNow by rememberUpdatedState(onDismiss)
         val scrimInteraction = remember { MutableInteractionSource() }
         // 压暗层跟着位移淡入淡出：框滑到哪，底下的黑就到哪，收起时不会留一层黑闪一下
@@ -209,6 +216,9 @@ fun SheetPanel(
                                     lastX = change.position.x
                                     if (!dragging) {
                                         val downRun = run.track(y, dx)
+                                        // 内层正在长按排序：整轮让给它（不接管、也不 consume）。
+                                        // 每帧都重判，排序一结束下拉立刻恢复可用。
+                                        if (suppressedNow()) continue
                                         // 每一帧重新判一次（不做「本轮放弃」的粘性标志）：
                                         // 先上划再下滑时，atTop 是在手势中途才变 true 的，必须还能接管；
                                         // 而位移已经是「这一段向下运动」的量，不会带着历史距离。
