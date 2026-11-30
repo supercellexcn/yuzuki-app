@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -21,11 +20,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yuzuki.app.ui.theme.ShapeTag
 import com.yuzuki.app.ui.theme.WebColors
 import com.yuzuki.app.ui.theme.pillTextStyle
 
-/** 标签胶囊的圆角（详情页 / 收藏页共用同一枚令牌）。 */
-internal val TagShape = RoundedCornerShape(8.dp)
+/**
+ * 标签圆角 = [ShapeTag]（4dp，与播放器标签同一基准）。
+ * 详情页 / 收藏页 / 播放器因此只有一个角度，不再出现 8dp 与 4dp 混用。
+ */
+internal val TagShape = ShapeTag
 
 /**
  * 声优 / 类型 / 社团标签 + 内嵌收藏加减号：右侧 22 宽自成正方区域，

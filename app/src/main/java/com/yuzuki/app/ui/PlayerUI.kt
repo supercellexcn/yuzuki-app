@@ -86,6 +86,7 @@ import com.yuzuki.app.playback.PlaybackController
 import com.yuzuki.app.playback.QueueMath
 import com.yuzuki.app.playback.RepeatMode
 import com.yuzuki.app.ui.theme.LocalAppearance
+import com.yuzuki.app.ui.theme.ShapeTag
 import com.yuzuki.app.ui.theme.SheetTokens
 import com.yuzuki.app.ui.theme.WebColors
 import com.yuzuki.app.ui.theme.pillTextStyle
@@ -100,7 +101,8 @@ import kotlin.math.roundToInt
  *   ② 进度行：左侧已播时间 · 白色细轨道 + 圆点 · 右侧总时长
  *   ③ 主按钮行：音量 / 上一曲 / 快退 / 播放 / 快进 / 下一曲 / 均衡器（预留）
  */
-private val ChipShape = RoundedCornerShape(4.dp)
+/** 标签圆角：全站基准（4dp）由 [ShapeTag] 提供，播放器是它的定义来源。 */
+private val ChipShape = ShapeTag
 
 /**
  * 播放列表标题栏高度（定值）。

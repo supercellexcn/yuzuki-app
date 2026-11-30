@@ -4,8 +4,13 @@ import android.app.Activity
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -27,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
@@ -99,6 +105,12 @@ fun RootScreen(
     val overlayRoute = nav.current.takeIf {
         it !is Route.Library && it !is Route.Favorites && it !is Route.History
     }
+
+    /**
+     * 设置 / 改密是整页覆盖层：自带返回箭头、自己铺满全屏，此时底部导航收起。
+     * 详情（[Route.Work]）是底部弹出框，导航栏保持在场，弹层仍从它上方升起。
+     */
+    val navHidden = overlayRoute is Route.Settings || overlayRoute is Route.ChangePassword
 
     val pagerState = rememberPagerState(
         initialPage = when {
@@ -369,43 +381,52 @@ fun RootScreen(
                 }
             }
 
-            // 底部导航常驻，顺序跟随设置；选中态跟随 Pager 当前页（滑动过程中就跟着高亮）
-            MainNavigationBar(
-                order = tabs,
-                selected = tabOf(pagerState.currentPage),
-                onSelect = { tab ->
-                    when (tab) {
-                        MainTab.Library -> {
-                            val fromPlayer = tabOf(pagerState.currentPage) == MainTab.Player
-                            if (fromPlayer) PlaybackController.setFullscreen(false)
-                            if (ScrollRestore.shouldScrollTopOnLibraryTab(
-                                    fromPlayer, nav.current == Route.Library,
-                                )
-                            ) {
-                                LibraryState.scrollToTop()
+            // 底部导航常驻，顺序跟随设置；选中态跟随 Pager 当前页（滑动过程中就跟着高亮）。
+            // 整页覆盖层（设置 / 改密）自带返回箭头，此时把导航栏收起：
+            // 否则 65dp 的导航一直压在设置页底部，滚到底的清缓存按钮会被挤掉一半。
+            // 用 shrink/expand 而不是纯滑出：导航栏占的高度会让给内容区，设置页平滑长到全屏。
+            AnimatedVisibility(
+                visible = !navHidden,
+                enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
+                exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut(),
+            ) {
+                MainNavigationBar(
+                    order = tabs,
+                    selected = tabOf(pagerState.currentPage),
+                    onSelect = { tab ->
+                        when (tab) {
+                            MainTab.Library -> {
+                                val fromPlayer = tabOf(pagerState.currentPage) == MainTab.Player
+                                if (fromPlayer) PlaybackController.setFullscreen(false)
+                                if (ScrollRestore.shouldScrollTopOnLibraryTab(
+                                        fromPlayer, nav.current == Route.Library,
+                                    )
+                                ) {
+                                    LibraryState.scrollToTop()
+                                }
+                                if (nav.current != Route.Library) nav.replace(Route.Library)
+                                scope.launch { pagerState.animateScrollToPage(pageOf(MainTab.Library)) }
                             }
-                            if (nav.current != Route.Library) nav.replace(Route.Library)
-                            scope.launch { pagerState.animateScrollToPage(pageOf(MainTab.Library)) }
+                            MainTab.Favorites -> {
+                                PlaybackController.setFullscreen(false)
+                                if (nav.current != Route.Favorites) nav.replace(Route.Favorites)
+                                scope.launch { pagerState.animateScrollToPage(pageOf(MainTab.Favorites)) }
+                            }
+                            MainTab.Player -> {
+                                if (overlayRoute != null) nav.replace(Route.Library)
+                                PlaybackController.setFullscreen(true)
+                                scope.launch { pagerState.animateScrollToPage(pageOf(MainTab.Player)) }
+                            }
+                            MainTab.History -> {
+                                if (overlayRoute != null) nav.replace(Route.Library)
+                                PlaybackController.setFullscreen(false)
+                                if (nav.current != Route.History) nav.replace(Route.History)
+                                scope.launch { pagerState.animateScrollToPage(pageOf(MainTab.History)) }
+                            }
                         }
-                        MainTab.Favorites -> {
-                            PlaybackController.setFullscreen(false)
-                            if (nav.current != Route.Favorites) nav.replace(Route.Favorites)
-                            scope.launch { pagerState.animateScrollToPage(pageOf(MainTab.Favorites)) }
-                        }
-                        MainTab.Player -> {
-                            if (overlayRoute != null) nav.replace(Route.Library)
-                            PlaybackController.setFullscreen(true)
-                            scope.launch { pagerState.animateScrollToPage(pageOf(MainTab.Player)) }
-                        }
-                        MainTab.History -> {
-                            if (overlayRoute != null) nav.replace(Route.Library)
-                            PlaybackController.setFullscreen(false)
-                            if (nav.current != Route.History) nav.replace(Route.History)
-                            scope.launch { pagerState.animateScrollToPage(pageOf(MainTab.History)) }
-                        }
-                    }
-                },
-            )
+                    },
+                )
+            }
         }
 
         // 悬浮快捷控件（MobileDock）已按用户要求移除：回顶 = 重复点「库」Tab，

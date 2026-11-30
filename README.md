@@ -21,7 +21,7 @@
   （底部导航栏 2026-11-18 曾改为亚克力毛玻璃，实测无法稳定取样，已回退为纯黑，见「交互改版」）。
   唯一例外是浮动圆控件层的遮罩：用户 2026-11-18 明确要求「透明模糊遮罩」，
   做法是给内容层整体 `Modifier.blur` + 压暗，不涉及「从栏后取样」那种失败实现
-- 全工程不使用 WebView；所有框体一律圆角（`ui/theme/Radius.kt`）
+- 全工程不使用 WebView；所有框体一律圆角（`ui/theme/Radius.kt`），标签类框体一律引用 `ShapeTag`（4dp）
 - 验证只用编译 / 单测 / 接口断言 / Logcat，不截图
 
 ## 架构
@@ -428,6 +428,26 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
 - 验证：`:app:testDebugUnitTest` **192 例全过、0 失败 0 错误**；未截图、真机交互由用户自测。
 - Release `0.2.5` 已构建并发布共享：`yuzuki-0.2.5-1128-1812.apk` + `yuzuki-latest.apk`，
   sha256 `169ada9d…5c787a9d5`（10 637 810 字节，`versionCode=1084`）。
+
+## UI 统一（2026-11-30）
+
+**设置 / 改密时收起底部导航**（`ui/RootScreen.kt`）
+
+- `navHidden = overlayRoute is Route.Settings || overlayRoute is Route.ChangePassword`；
+  `MainNavigationBar` 包一层 `AnimatedVisibility`（`shrinkVertically(Bottom)+fadeOut` /
+  `expandVertically(Bottom)+fadeIn`）。导航栏让出的 65dp 由 `Column` 的 `weight(1f)` 随动画交还给内容区，
+  设置页因此平滑长到全屏 —— 此前滚到底的「清缓存」按钮被导航栏压掉一半。
+- **详情（`Route.Work`）不隐藏**：它是从底部升起的弹出框，导航栏留在下面才是原来的层级观感。
+
+**圆角统一到播放器标签的 4dp**（`ui/theme/Radius.kt`）
+
+- 新增唯一令牌 `YuzukiRadius.Tag = 4.dp` / `ShapeTag`，基准取自播放器标签（原先是 `PlayerUI` 里的私有 `ChipShape`）。
+  同一屏里曾并存 50% 胶囊、8dp、10dp 三种角度，现在只有一个。
+- 引用方：作品卡片 `CardShape` 与卡内 RJ 胶囊（10dp → 4dp）、封面类型标签 `CoverTagChip`
+  与声优 `ActorChip`（50% 胶囊 → 4dp）、`FavableTag` 详情 / 收藏页标签（8dp → 4dp）、
+  播放器 `ChipShape`（改为引用令牌，视觉不变）。`WorkDetailScreen` 里引用 `TagShape` 的标签自动跟随。
+- 刻意不动：列表模式 64dp 缩略图 8dp、详情页封面 10dp、播放列表整片 14dp、设置卡片 `ShapeCard` 20dp。
+- 验证：`:app:assembleDebug` 通过、`:app:testDebugUnitTest` 全过；纯视觉令牌替换，未新增断言、未截图。
 
 ## 分阶段状态
 

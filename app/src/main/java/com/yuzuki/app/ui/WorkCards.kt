@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.sp
 import com.yuzuki.app.data.AppContainer
 import com.yuzuki.app.data.FilterCond
 import com.yuzuki.app.data.Work
-import com.yuzuki.app.ui.theme.ShapePill
+import com.yuzuki.app.ui.theme.ShapeTag
 import com.yuzuki.app.ui.theme.WebColors
 import com.yuzuki.app.ui.theme.pillTextStyle
 import kotlinx.coroutines.launch
@@ -51,8 +51,14 @@ import kotlinx.coroutines.launch
  *
  * 布局：库页 / 历史卡片是两列**瀑布流**（小红书式），每张卡按自身内容取自然高度，
  * 两列互不影响，短卡下方直接接下一张，不再被邻卡撑高留白。
+ *
+ * 圆角（2026-11-30）：卡片 / 封面类型标签 / 声优胶囊统一到 [ShapeTag]（4dp），
+ * 与播放器标签同角度，不再用 10dp 卡片配 50% 胶囊。
  */
-private val CardShape = RoundedCornerShape(10.dp)
+private val CardShape = ShapeTag
+
+/** 卡内左上角 RJ 胶囊与卡片同心贴合，跟着卡片圆角走。 */
+private val CardCornerShape = ShapeTag
 
 /** 自定义标签的统一 category 值（与 DLsite/hvdb 原生标签区分；内置「全年龄」也属于此列）。 */
 const val CUSTOM_TAG = "custom"
@@ -153,12 +159,12 @@ fun WorkCard(
             }
 
             // 封面左上角：RJ 号 + 收藏星胶囊。彻底贴住卡片左上角 (0,0)，
-            // 左上圆角取卡片圆角 10dp，与卡片边缘同心贴合；其余三角沿用同一幅度。
+            // 左上圆角取卡片圆角（ShapeTag 4dp），与卡片边缘同心贴合；其余三角沿用同一幅度。
             // 黑底白字：封面明暗差异大，黑底在任何封面上都清晰。
             Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(CardCornerShape)
                     .background(Color.Black)
                     .padding(start = 8.dp, end = 4.dp, top = 1.dp, bottom = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -278,7 +284,8 @@ private fun CardInfoRow(label: String, value: String, onClick: (() -> Unit)? = n
 }
 
 /**
- * .cover-tag: 11px / padding 3 9 / radius 999 / 主题标签色 × 标签透明度。
+ * .cover-tag: 11px / padding 3 9 / 主题标签色 × 标签透明度。
+ * 圆角用 [ShapeTag]（4dp，与播放器标签同角度）。
  * 压紧版：行高 12sp + 上下 2dp、左右 7dp（单行 16dp），标签多行时不至于压掉半个封面；
  * 左右内边距收窄后每行还能多塞一个标签，常能少换一行。
  */
@@ -288,9 +295,9 @@ private fun CoverTagChip(text: String, category: String, background: Color, onCl
     val custom = category == CUSTOM_TAG
     Box(
         modifier = Modifier
-            .clip(ShapePill)
+            .clip(ShapeTag)
             .background(if (custom) WebColors.CustomTagBg else background)
-            .then(if (custom) Modifier.border(1.dp, WebColors.CustomTagBorder, ShapePill) else Modifier)
+            .then(if (custom) Modifier.border(1.dp, WebColors.CustomTagBorder, ShapeTag) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 7.dp, vertical = 2.dp),
     ) {
@@ -372,7 +379,7 @@ private fun ChipFlow(
 }
 
 /**
- * .chip: 12px / padding 3 10 / radius 999；声优标签用独立配色。
+ * .chip: 12px / padding 3 10；声优标签用独立配色，圆角 [ShapeTag]（与播放器标签一致）。
  * 收紧版：左右 10→7dp、上下 3→2dp、行高 13sp、行距 3dp —— 两枚五字声优
  * 合计 74×2+3=151dp，能稳稳排在卡片内容宽 163dp 内，不再被挤到第二行。
  */
@@ -380,7 +387,7 @@ private fun ChipFlow(
 private fun ActorChip(text: String, background: Color, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(ShapePill)
+            .clip(ShapeTag)
             .background(background)
             .clickable(onClick = onClick)
             .padding(horizontal = 7.dp, vertical = 2.dp),
