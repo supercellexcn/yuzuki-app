@@ -3,6 +3,7 @@ package com.yuzuki.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -41,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,6 +84,7 @@ import com.yuzuki.app.data.MediaFile
 import com.yuzuki.app.data.Work
 import com.yuzuki.app.playback.PlaybackController
 import com.yuzuki.app.playback.RepeatMode
+import com.yuzuki.app.playback.SleepTimer
 import com.yuzuki.app.ui.theme.LocalAppearance
 import com.yuzuki.app.ui.theme.ShapeTag
 import com.yuzuki.app.ui.theme.SheetTokens
@@ -97,7 +100,7 @@ import kotlin.math.roundToInt
  * 控件区按用户提供的播放器视觉稿重排：
  *   ① 图标行：收藏星 / 详情(i) / 播放列表 …… 顺序随机 / 循环
  *   ② 进度行：左侧已播时间 · 白色细轨道 + 圆点 · 右侧总时长
- *   ③ 主按钮行：音量 / 上一曲 / 快退 / 播放 / 快进 / 下一曲 / 均衡器（预留）
+ *   ③ 主按钮行：音量 / 上一曲 / 快退 / 播放 / 快进 / 下一曲 / 定时关闭
  */
 /** 标签圆角：全站基准（4dp）由 [ShapeTag] 提供，播放器是它的定义来源。 */
 private val ChipShape = ShapeTag
@@ -134,6 +137,7 @@ fun FullscreenPlayer(
     var seekPreview by remember { mutableStateOf<Float?>(null) }
     var playlistVisible by remember { mutableStateOf(false) }
     var volumeVisible by remember { mutableStateOf(false) }
+    var sleepVisible by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     // 打开播放列表 / 切歌时滚到当前文件，冷启动恢复后也能直接看到上次那一首。
     // 键取「当前文件」而不是 queueIndex / queue.size：手动排序后下标会变，
@@ -241,13 +245,19 @@ fun FullscreenPlayer(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    // 当前播放的文件名：队列里换曲 / 冷启动恢复都要能一眼看出在放哪个文件
+                    // 当前播放的文件名：队列里换曲 / 冷启动恢复都要能一眼看出在放哪个文件。
+                    // 文件名常常长过一屏（「01 - 场景名（台本+SE）.wav」这类），
+                    // 单行省略号看不全，改为官方 basicMarquee：只在溢出时滚动，
+                    // 起始停 1.2s、30dp/s、末尾停 1.2s 后回卷（Foundation 默认速度，成熟做法）。
                     Text(
                         text = item.file.filename,
                         fontSize = 12.sp,
                         color = WebColors.Muted,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .basicMarquee(),
                     )
                     if (work != null && work.circle.isNotBlank()) {
                         val circleFav = FavoritesState.circles.contains(work.circle)
@@ -465,7 +475,11 @@ fun FullscreenPlayer(
                         ) {
                             CenterCell {
                                 Box {
-                                    IconTap(onClick = { volumeVisible = !volumeVisible }) {
+                                    IconTap(onClick = {
+                                        // 两个弹层互斥：同一时刻只留一个，否则会叠在一起
+                                        sleepVisible = false
+                                        volumeVisible = !volumeVisible
+                                    }) {
                                         VolumeIcon(
                                             on = state.volume > 0f,
                                             tint = if (volumeVisible) accent else Color.White,
@@ -518,10 +532,34 @@ fun FullscreenPlayer(
                                     NextIcon(Color.White, Modifier.size(26.dp))
                                 }
                             }
-                            // 均衡器入口：暂不接功能，留给后续 EQ
+                            // 定时关闭：点击向上弹出固定 15 分钟一档的刻度条（原均衡器预留位）
                             CenterCell {
-                                IconTap(onClick = { }) {
-                                    EqualizerIcon(Color.White, Modifier.size(22.dp))
+                                Box {
+                                    IconTap(onClick = {
+                                        volumeVisible = false
+                                        sleepVisible = !sleepVisible
+                                    }) {
+                                        AlarmIcon(
+                                            // 计时中常亮主题色：面板收起来后也能看到「已设了定时」
+                                            tint = if (state.sleepRemainingMs > 0L || sleepVisible) accent
+                                            else Color.White,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                    if (sleepVisible) {
+                                        Popup(
+                                            popupPositionProvider = AboveAnchorProvider,
+                                            onDismissRequest = { sleepVisible = false },
+                                            properties = PopupProperties(focusable = true),
+                                        ) {
+                                            SleepTimerPane(
+                                                remainingMs = state.sleepRemainingMs,
+                                                onPick = { PlaybackController.setSleepTimer(it) },
+                                                background = panelSolid,
+                                                accent = accent,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -655,6 +693,7 @@ fun FullscreenPlayer(
  * 播放列表的一行。圆角 / 底色 / 内距都在这里，位置与手势由调用方（ReorderableItem）负责。
  * 拖动中换成不透明底色，避免透出被它盖住的行。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PlaylistRowContent(
     file: MediaFile,
@@ -692,13 +731,17 @@ private fun PlaylistRowContent(
                 )
             }
         }
+        // 文件名：路径式长名字（「01 - 场景（台本+SE）.wav」）在窄行里被省略号吃掉，
+        // 这里改用官方 basicMarquee —— 放得下时完全静止，溢出才滚动，速度取库默认 30dp/s
         Text(
             file.filename,
             fontSize = 14.sp,
             color = if (playing) accent else WebColors.Text,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            softWrap = false,
+            modifier = Modifier
+                .weight(1f)
+                .basicMarquee(),
         )
     }
 }
@@ -817,6 +860,111 @@ private fun VolumePane(
             fontSize = 11.sp,
             color = WebColors.Muted,
         )
+    }
+}
+
+/**
+ * 定时关闭面板：竖向刻度条，7 个固定点（关 / 15 / 30 / 45 / 60 / 75 / 90 分钟）。
+ *
+ * 与音量面板同一套外观（同宽圆角竖条 + Popup 承载），但**不是无极拖动**：
+ * 手指位置先吸附到最近的刻度，松手才提交，因此不会出现「设了 7 分钟」这种值。
+ * 顶部实时回显选中档位与剩余时间，选「关」即取消定时。
+ */
+@Composable
+private fun SleepTimerPane(
+    remainingMs: Long,
+    onPick: (Int) -> Unit,
+    background: Color,
+    accent: Color,
+) {
+    val stops = SleepTimer.stops
+    // 只在本面板首次进入组合时对齐到「已设定」的档位；
+    // 之后拖动 / 剩余时间每秒变化都不能重置它，否则手柄会被拽回原位
+    var picked by remember { mutableIntStateOf(SleepTimer.indexForRemaining(remainingMs)) }
+    val pickedMinutes = SleepTimer.minutesAt(picked)
+    val shape = RoundedCornerShape(26.dp)
+    Column(
+        modifier = Modifier
+            .width(52.dp)
+            .clip(shape)
+            .background(background)
+            .border(1.dp, WebColors.Border, shape)
+            .padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            SleepTimer.valueText(pickedMinutes),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (pickedMinutes == 0) WebColors.Muted else accent,
+            maxLines = 1,
+            softWrap = false,
+        )
+        // 单位行固定占位：0 也要占一行，否则切换「关 / 15」时整条会上下跳
+        Text(
+            SleepTimer.unitText(pickedMinutes).ifBlank { " " },
+            fontSize = 9.sp,
+            color = WebColors.Muted,
+            maxLines = 1,
+            softWrap = false,
+        )
+        Text(
+            if (remainingMs > 0L) "剩 ${SleepTimer.remainingText(remainingMs)}" else "未设定",
+            fontSize = 9.sp,
+            color = WebColors.Muted,
+            maxLines = 1,
+            softWrap = false,
+        )
+        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .width(40.dp)
+                .height(132.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        picked = SleepTimer.indexAtFraction(offset.y / size.height)
+                        onPick(SleepTimer.minutesAt(picked))
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragStart = { offset ->
+                            picked = SleepTimer.indexAtFraction(offset.y / size.height)
+                        },
+                        onVerticalDrag = { change, _ ->
+                            picked = SleepTimer.indexAtFraction(change.position.y / size.height)
+                        },
+                        // 拖动过程中只改手柄位置，松手一次性提交：
+                        // 否则每帧都重设到期时刻，倒计时会被一路往后推
+                        onDragEnd = { onPick(SleepTimer.minutesAt(picked)) },
+                        onDragCancel = { onPick(SleepTimer.minutesAt(picked)) },
+                    )
+                },
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                val trackW = 3.dp.toPx()
+                val dotR = 3.dp.toPx()
+                val knobR = 6.dp.toPx()
+                val top = knobR + 2.dp.toPx()
+                val bottom = size.height - knobR - 2.dp.toPx()
+
+                drawRoundRect(
+                    color = Color(0x40FFFFFF),
+                    topLeft = Offset(cx - trackW / 2, top),
+                    size = Size(trackW, (bottom - top).coerceAtLeast(1f)),
+                    cornerRadius = CornerRadius(trackW / 2),
+                )
+                stops.forEachIndexed { index, _ ->
+                    val y = top + (bottom - top) * SleepTimer.fractionAt(index)
+                    if (index == picked) {
+                        drawCircle(color = accent, radius = knobR, center = Offset(cx, y))
+                    } else {
+                        drawCircle(color = Color(0xB3FFFFFF), radius = dotR, center = Offset(cx, y))
+                    }
+                }
+            }
+        }
     }
 }
 

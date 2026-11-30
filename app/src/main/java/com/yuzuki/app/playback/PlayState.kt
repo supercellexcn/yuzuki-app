@@ -24,6 +24,11 @@ data class PlayState(
     val volume: Float = 1f,
     val repeat: RepeatMode = RepeatMode.OFF,
     val shuffle: Boolean = false,
+    /**
+     * 定时关闭剩余毫秒（0 = 未设定）。由 [PlaybackController] 的 250ms ticker 维护，
+     * 只取整到秒，避免每秒 emit 多次把播放页重组顶满。
+     */
+    val sleepRemainingMs: Long = 0L,
     /** 纯 UI 状态：全屏播放器是否展开，不进 MediaSession。 */
     val fullscreen: Boolean = false,
     val error: String? = null,

@@ -470,21 +470,32 @@ fun ForwardIcon(tint: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** 均衡器：四根高低不同的竖条（播放器右下角，预留 EQ 入口）。 */
+/**
+ * 定时关闭：圆形表盘 + 顶部按钮 + 两侧铃耳 + 时针 / 分针 + 两只脚。
+ *
+ * 24 基准、1.7 单位线宽、圆头端点，与播放器其它图标同一套参数；
+ * 指针比表盘半径短 3 个单位，留出内边距，避免小尺寸下糊成一团。
+ */
 @Composable
-fun EqualizerIcon(tint: Color, modifier: Modifier = Modifier) {
+fun AlarmIcon(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val u = size.minDimension / VIEW
-        val w = 2.6f * u
-        val bars = listOf(4.4f to 13f, 8.8f to 6.5f, 13.2f to 10f, 17.6f to 4f)
-        bars.forEach { (x, top) ->
-            drawRoundRect(
-                color = tint,
-                topLeft = Offset(x * u - w / 2, top * u),
-                size = Size(w, 19.6f * u - top * u),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2),
-            )
-        }
+        val stroke = 1.7f * u
+        val cx = 12f * u
+        val cy = 13.2f * u
+        // 表盘
+        drawCircle(tint, radius = 7.3f * u, center = Offset(cx, cy), style = Stroke(stroke))
+        // 顶部按钮
+        drawLine(tint, Offset(cx, 2.4f * u), Offset(cx, 4.4f * u), stroke * 1.2f, StrokeCap.Round)
+        // 左右铃耳（沿 45° 斜向下，与表盘外沿相接）
+        drawLine(tint, Offset(5.1f * u, 4.4f * u), Offset(7.5f * u, 7.1f * u), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(18.9f * u, 4.4f * u), Offset(16.5f * u, 7.1f * u), stroke, StrokeCap.Round)
+        // 分针向上、时针向右（都从表心出发）
+        drawLine(tint, Offset(cx, cy), Offset(cx, cy - 4.4f * u), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(cx, cy), Offset(cx + 3.2f * u, cy), stroke, StrokeCap.Round)
+        // 两只脚
+        drawLine(tint, Offset(7.1f * u, 19.3f * u), Offset(5.2f * u, 21.2f * u), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(16.9f * u, 19.3f * u), Offset(18.8f * u, 21.2f * u), stroke, StrokeCap.Round)
     }
 }
 

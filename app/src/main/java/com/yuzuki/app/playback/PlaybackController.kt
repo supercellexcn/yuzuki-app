@@ -62,6 +62,9 @@ object PlaybackController {
     private var startRequestedAt = 0L
     private var lastSaveAt = 0L
 
+    /** 定时关闭的到期时刻（elapsedRealtime 基准，0 = 未设定）。 */
+    private var sleepEndsAt = 0L
+
     private const val SAVE_INTERVAL_MS = 30_000L
 
     /** 应用级初始化，只保存 Context + 读一次本机快照，不建连接（首次播放或 UI 进场时才 bind 服务）。 */
@@ -206,6 +209,28 @@ object PlaybackController {
     }
 
     /**
+     * 定时关闭：从现在起 [minutes] 分钟后自动暂停播放，`0` = 取消。
+     *
+     * 用 `elapsedRealtime` 而不是墙钟：改系统时间不影响倒计时。
+     * 计时放在 app 单例里（与进程同寿命），所以 Activity 被重建、退到后台都照常生效；
+     * 不落盘 —— 进程被系统回收后定时随之中断，这与主流播放器的行为一致，
+     * 也避免冷启动时凭空恢复一个早已过期的倒计时。
+     */
+    fun setSleepTimer(minutes: Int) {
+        val ms = SleepTimer.durationMs(minutes)
+        if (ms <= 0L) {
+            sleepEndsAt = 0L
+            _state.value = _state.value.copy(sleepRemainingMs = 0L)
+            return
+        }
+        sleepEndsAt = SystemClock.elapsedRealtime() + ms
+        _state.value = _state.value.copy(sleepRemainingMs = ms)
+    }
+
+    /** 取消定时关闭（不改变播放状态）。 */
+    fun clearSleepTimer() = setSleepTimer(0)
+
+    /**
      * 播放列表手动排序（播放页底部列表长按拖动后松手提交）。
      *
      * 本机队列与 ExoPlayer 的 playlist 必须同序，否则界面顺序与通知栏 / 上一曲下一曲不一致，
@@ -236,6 +261,8 @@ object PlaybackController {
     /** 退出登录 / 清空播放：停止并清队列，媒体通知随之消失。 */
     fun stop() {
         clearSavedPosition()
+        // 定时关闭没有播放对象就没有意义，一并清掉
+        sleepEndsAt = 0L
         withController {
             it.stop()
             it.clearMediaItems()
@@ -249,6 +276,7 @@ object PlaybackController {
             playing = false,
             positionMs = 0L,
             durationMs = 0L,
+            sleepRemainingMs = 0L,
             fullscreen = false,
             error = null,
         )
@@ -270,6 +298,7 @@ object PlaybackController {
     /** 退出登录时彻底断开，避免服务被继续绑定。 */
     fun disconnect() {
         clearSavedPosition()
+        sleepEndsAt = 0L
         pendingAction = null
         controller?.removeListener(listener)
         controller = null
@@ -492,6 +521,8 @@ object PlaybackController {
 
     private val ticker = object : Runnable {
         override fun run() {
+            // 定时关闭与播放器是否连上无关：到点就暂停，哪怕此刻 pendingStart
+            tickSleep()
             val c = controller
             // pendingStart：只还原了 UI，播放器还没拿到队列，进度以快照为准
             if (c != null && !pendingStart) {
@@ -508,6 +539,30 @@ object PlaybackController {
                 maybeSave()
             }
             main.postDelayed(this, 250)
+        }
+    }
+
+    /**
+     * 倒计时一跳（ticker 每 250ms 调一次）。
+     *
+     * `sleepRemainingMs` 只按整秒写回：每秒 4 次 ticker 若每次都改 state，
+     * 播放页会跟着重组 4 次/秒，而界面上只看得到「秒」这一级。
+     */
+    private fun tickSleep() {
+        if (sleepEndsAt == 0L) return
+        val now = SystemClock.elapsedRealtime()
+        if (SleepTimer.expired(now, sleepEndsAt)) {
+            sleepEndsAt = 0L
+            if (_state.value.sleepRemainingMs != 0L) {
+                _state.value = _state.value.copy(sleepRemainingMs = 0L)
+            }
+            // 到期静默暂停：不弹提示，图标自己恢复常态
+            if (_state.value.current != null) pause()
+            return
+        }
+        val bucket = ((sleepEndsAt - now + 999L) / 1000L) * 1000L
+        if (bucket != _state.value.sleepRemainingMs) {
+            _state.value = _state.value.copy(sleepRemainingMs = bucket)
         }
     }
 

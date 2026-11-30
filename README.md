@@ -501,6 +501,35 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
 - Release `0.2.12`（换用成熟库）已构建并发布共享：`yuzuki-0.2.12-1130-1704.apk` + `yuzuki-latest.apk`，
   `versionCode=1091`，已 `adb install -r` 到 `192.168.5.16:39697`。
 
+**播放器：文件名滚动 + 定时关闭（2026-11-30，0.2.13）**
+
+- **长文件名自动左右滚动**（`ui/PlayerUI.kt`）：播放页「当前文件名」那行小字与播放列表每一行的文件名，
+  从「单行 + 省略号」改成 Foundation 官方 `Modifier.basicMarquee()`，不自研滚动。
+  - 只在文本宽度超过可用宽度时滚；放得下完全静止。节奏取库默认：起始停 1.2s → 30dp/s 匀速 →
+    末尾停 1.2s → 回卷重来（`MarqueeDefaults`，Android / iOS 播放器通行手感）。刻意不设
+    `MarqueeSpacing`，保持回卷而不是「内容首尾相贴地循环」。
+  - 前提：文本必须有**有界宽度**。播放列表行保留 `Modifier.weight(1f)`，播放页那行用 `fillMaxWidth()`；
+    两处都显式 `maxLines = 1` + `softWrap = false`（`basicMarquee` 只对单行有意义）。
+- **均衡器预留位改为定时关闭**（`ui/PlayerUI.kt`、`ui/UiIcons.kt`、`playback/*`）：
+  - 图标换成手绘 `AlarmIcon`（圆表盘 + 顶钮 + 两侧铃耳 + 时针 / 分针 + 两只脚，24 基准 / 1.7 单位线宽），
+    已无任何引用的 `EqualizerIcon` 删除。
+  - 交互与音量同套：`Popup` + `AboveAnchorProvider`，从图标正上方弹出竖条，不参与布局、不顶位移；
+    两个弹层互斥，打开一个先关另一个。
+  - **固定刻度，不是无极拖动**：`playback/SleepTimer.kt` 的 `stops` = 关 / 15 / 30 / 45 / 60 / 75 / 90（7 点，
+    从下往上）。手指纵向位置由 `indexAtFraction` 吸附到最近档位，`fractionAt` 为逆运算（画刻度用）；
+    拖动过程只挪手柄，**松手才提交**（否则每帧重设到期时刻，倒计时会被一路往后推）；点选同样立即提交；
+    选「关」= 取消。面板顶部实时回显档位、单位与「剩 m:ss」。
+  - 计时：`PlaybackController.setSleepTimer(minutes)` 用 `elapsedRealtime` 记到期时刻（改系统时间不影响），
+    由已有 250ms ticker 驱动；`PlayState.sleepRemainingMs` **只按整秒写回**，避免每秒 4 次 emit 把播放页重组顶满。
+    到点静默 `pause()`（不弹提示）并清状态，图标计时中常亮主题色；`stop()` / `disconnect()` 一并清零。
+    **不落盘**：进程被杀即失效，也不跨冷启动恢复一个可能早已过期的倒计时。
+  - 回归：新增 `SleepTimerTest` 8 例（档位边界、吸附取整、档位↔位置互逆、剩余时间向上取整、
+    已设定剩余回填档位、到期判定、分钟换算、大字 / 单位文案），`:app:testDebugUnitTest` 共 **198 例全过**。
+  - Release `0.2.13` 已构建并发布共享：`yuzuki-0.2.13-1130-1955.apk` + `yuzuki-latest.apk`，
+    sha256 `ae6daa41…083b7e5`（10 719 734 字节，`versionCode=1092`），已 `adb install -r` 到
+    `adb-AVRK023C30015425-UDD0pW._adb-tls-connect._tcp`（`dumpsys` 核对 `1092` / `0.2.13`），
+    未启动、测试由用户自测。
+
 
 
 ## 分阶段状态
