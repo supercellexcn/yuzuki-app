@@ -472,26 +472,29 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
 - Release `0.2.7` 已构建并发布共享：`yuzuki-0.2.7-1130-1626.apk` + `yuzuki-latest.apk`，
   sha256 `31334d6b…2c7f8d`（`versionCode=1086`），已 `adb install -r` 到 `192.168.5.16:39697`。
 
-**播放列表拖动排序重做（2026-11-30，0.2.8）**
+**播放列表拖动排序重做（2026-11-30，0.2.8 → 0.2.9）**
 
 - **修的 BUG**：① 从下方往最上面拖，按住那项消失后手势脱手；② 按住一项往下拖会把整个列表关掉。
-- ① 的根因：旧实现「拖动期间队列顺序一个字都不改、只靠 `translationY` 跟手」时，
-  被拖行的**布局槽位**始终停在原下标，贴边自动滚动把槽位推出可视区后 LazyColumn 回收这一行，
-  它的 `pointerInput` 随之消失 → 手势 cancel。平移量夹在可视区内救不了（夹住的是绘制的行，不是槽位）。
-  现在改成**换位式**：`dragVisualY` 记「手指想让行待的位置」，每帧用 `PlaylistSlotMath.settle()`
-  把「视觉位置 − 槽位顶边」的残差归一化到 ±半行，越过半行就把队列里的位置真换过去，
-  槽位永远跟着视觉位置、永远在可视区内，行不会被回收。到头（首位 / 末位）时残差直接夹在 ±半行，
-  行钉在边上而不会被画到屏幕外。顺序在拖动过程中就改好，松手只需 `reorderQueue` 提交一次。
-  手感随之从「1:1 跟手」变为「跟到半行就换格」（主流音乐 App 的做法）；`ReorderSlide` 与其用例删除。
+- ① 的根因（两版都没根治，最终换架构）：v1「顺序不动、只靠 `translationY` 跟手」时被拖行的
+  **布局槽位**留在原下标，贴边滚动把槽位推出可视区后 LazyColumn 回收该行，它的 `pointerInput` 随之消失
+  → 手势 cancel；v2 改成拖动中真换位后，行一换位仍可能被 LazyColumn 重建，压到列表顶部时同样断。
+  共同点是**手势依赖行节点存活**，所以 v3（0.2.9）把手势挪到**列表容器**上、被拖行改由列表**外面**的幽灵层绘制：
+  - 长按在容器的 `pointerInput` 里基于 `uptimeMillis` 判定（Initial 阶段），命中按下点所在的行；
+  - 拖拽期间容器在 Initial 阶段 `consume()`：列表自己不再滚，滚动只由贴边规则（`DragAutoScroll`）驱动；
+  - 幽灵层 = `PlaylistRowContent`（与列表项共用同一份渲染）按 `dragVisualY` 绝对定位，
+    行怎么换位、怎么被回收都不影响它 —— 手指不松，行就一直按在手上，列表自己慢慢滚；
+  - 落点 = 幽灵中心压到哪个槽位就把被拖行换到那个下标；行等高 ⇒ 槽位与顺序无关，换完位不会来回跳；
+  - 顺序在拖动过程中就改好，松手只需 `reorderQueue` 提交一次。`ReorderSlide`、`PlaylistSlotMath` 均已删除。
 - ② 的根因：`SheetPanel` 的下拉关闭手势在 Initial pass 观察，只看坐标不看内层状态；
   列表在顶部时（`atTop = true`）往下一拖就接管并驱动 `offsetPx`，松手过 1/4 框高即关框。
   现在 `SheetPanel` 新增 `dragSuppressed: () -> Boolean`，播放列表传 `{ PlaylistDrag.active }`：
   长按排序期间整轮跳过接管，也**不 consume**（原先的 `change.consume()` 还会让内层拖拽判定被 cancel）。
   详情弹框用默认 `false`。
-- 回归用例：`PlaylistSlotMathTest` 8 例（半行内不动、越过半行换一格、一次跨三格、向上换位、
-  首 / 末位钉边、行高未量到、下标越界夹紧）。`:app:testDebugUnitTest` **202 例全过**。
-- Release `0.2.8` 已构建并发布共享：`yuzuki-0.2.8-1130-1642.apk` + `yuzuki-latest.apk`，
-  sha256 `1b335b47…c1c58c95`（`versionCode=1087`），已 `adb install -r` 到 `192.168.5.16:39697`。
+- 回归：`:app:testDebugUnitTest` **194 例全过**（原 202 例里删掉了 `ReorderSlideTest` 4 例与
+  `PlaylistSlotMathTest` 8 例 —— 这两套几何已随实现删除）；手势本身无 UI 测试，靠真机验收。
+- Release `0.2.8`（换位式，仍会脱手）：`yuzuki-0.2.8-1130-1642.apk`，sha256 `1b335b47…c1c58c95`。
+- Release `0.2.9`（幽灵层版）已构建并发布共享：`yuzuki-0.2.9-1130-1650.apk` + `yuzuki-latest.apk`，
+  sha256 `53bf5247…36e3ce`（`versionCode=1088`），已 `adb install -r` 到 `192.168.5.16:39697`。
 
 
 

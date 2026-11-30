@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -51,6 +53,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -60,7 +63,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -538,21 +543,25 @@ fun FullscreenPlayer(
 
         // ---- 播放列表（底部 55%，顶部圆角 12）----
         if (playlistVisible && item != null) {
-            // 拖动排序（跟手换位版，2026-11-30 重做）：
-            // 旧实现是「队列顺序一个字都不改、只靠 translationY 跟手」。它有个死角 ——
-            // 被拖行的**布局槽位**始终停在原下标，贴边自动滚动时槽位被推出可视区，
-            // LazyColumn 一回收这一行，它的 pointerInput 就没了，手势当场 cancel
-            // （用户看到的「拖到最上面、按住的那项消失后就脱手」；平移量夹在可视区内也救不了，
-            // 因为夹住的是绘制的行，不是布局槽位）。
-            // 现在让槽位追着视觉位置走：跨过半行就把队列里的位置真换过去，位移只剩 ±半行的残差
-            // （归一化见 PlaylistSlotMath），槽位永远在可视区内，行不会被回收，手势也就不会断。
+            // 拖动排序（幽灵层版，2026-11-30 第三次重做）：
+            //
+            // 前两版都把拖拽手势挂在「行」上，都被 LazyColumn 的行生命周期坑了：
+            //   v1 顺序不动、只靠 translationY 跟手 —— 被拖行的布局槽位留在原下标，
+            //      贴边滚动把它推出可视区后行被回收，指针没了，手势当场断；
+            //   v2 改成拖动中真换位 —— 行一换位仍可能被 LazyColumn 重建，压到列表顶部时同样断。
+            // 共同点：**手势依赖行节点存活**。所以这一版把手势挪到列表容器上（与行无关），
+            // 被拖行改由列表**外面**的幽灵层绘制：
+            //   - 长按在容器上判定（Initial 阶段），命中按下点所在的行；
+            //   - 拖拽期间容器在 Initial 阶段吃掉事件：列表自己不再滚，滚动只由贴边规则驱动；
+            //   - 幽灵层按 dragVisualY 绝对定位，行怎么换位、怎么被回收都不影响它；
+            //   - 落点 = 幽灵中心压到哪个槽位，就把被拖行换到那个下标（行等高 ⇒ 槽位与顺序无关，不会来回跳）。
             val dragQueue = remember { mutableStateListOf<MediaFile>().apply { addAll(state.queue) } }
             var dragId by remember { mutableStateOf<Long?>(null) }
-            // 被拖行相对自己槽位的绘制位移（绝对值 ≤ 半行，换位后立刻归零重算）
-            var dragOffset by remember { mutableFloatStateOf(0f) }
-            // 被拖行「想待的位置」（列表可视区坐标里的顶边）：手指位移只改它，
-            // 换位后再反算出 dragOffset，两者始终自洽
+            // 被拖行「想待的位置」：列表可视区坐标（与 layoutInfo.offset 同一原点）。
+            // 手指位移只改它，幽灵层按它定位 —— 不再依赖被拖行自己的布局槽位。
             var dragVisualY by remember { mutableFloatStateOf(0f) }
+            // 行高：幽灵层的高度与落点换算都靠它（行都是单行文本等高）
+            var dragRowH by remember { mutableFloatStateOf(0f) }
             val density = LocalDensity.current
             val edgePx = with(density) { 56.dp.toPx() }
             val rollStepPx = with(density) { 9.dp.toPx() }
@@ -564,48 +573,41 @@ fun FullscreenPlayer(
                     dragQueue.addAll(state.queue)
                 }
             }
-            // 把被拖行在队列里的位置换到 [to]（槽位跟手，不是让位）
+            // 把被拖行在队列里的位置换到 [to]
             fun moveWithin(id: Long, to: Int) {
                 val from = dragQueue.indexOfFirst { it.id == id }
                 if (from < 0 || from == to || to !in dragQueue.indices) return
                 dragQueue.add(to, dragQueue.removeAt(from))
             }
-            // 拖动期间每帧一轮：夹视觉位置 → 按半行归一化换位 → 贴边自动滚动。
-            // 顺序在拖动过程中就跟着改（不再等松手），这样槽位永远在可视区内。
+            // 拖动期间每帧一轮：夹住幽灵位置 → 算落点换位 → 贴边自动滚动。
+            // 这里**完全不读被拖行的布局信息**（它可能已经被 LazyColumn 回收），只认幽灵位置 + 可见行。
             LaunchedEffect(dragId) {
                 val id = dragId ?: return@LaunchedEffect
-                if (dragQueue.isEmpty()) return@LaunchedEffect
                 while (true) {
                     withFrameNanos { }
                     val info = playlistState.layoutInfo
-                    // 找不到就等下一帧：换位那一帧布局还没更新，绝不能就此结束拖动
-                    val dragged = info.visibleItemsInfo.firstOrNull { it.key == id } ?: continue
-                    if (dragged.size <= 0) continue
-                    // 行高就是换位步长：行都是单行文本等高，取被拖行的实测高
-                    val rowH = dragged.size.toFloat()
-                    // 手指想让它待在哪儿（可视区坐标）；拖出可视区的部分交给自动滚动
+                    // 所有行等高，随便取一个可见行的高度当作步长
+                    val rowH = info.visibleItemsInfo.firstOrNull()?.size?.toFloat() ?: continue
+                    dragRowH = rowH
+                    // 幽灵只能待在可视区内；手指继续往外拖由「贴边自动滚动」接手
                     dragVisualY = dragVisualY.coerceIn(
                         info.viewportStartOffset.toFloat(),
-                        (info.viewportEndOffset - dragged.size).toFloat(),
+                        (info.viewportEndOffset - rowH).toFloat(),
                     )
-                    val cur = dragQueue.indexOfFirst { it.id == id }
-                    if (cur < 0) continue
-                    val slotTop = dragged.offset.toFloat()
-                    // 跨过半行就换一格，残差落回 ±半行（到头了就钉在边上）
-                    val slot = PlaylistSlotMath.settle(
-                        index = cur,
-                        residual = dragVisualY - slotTop,
-                        rowHeight = rowH,
-                        lastIndex = dragQueue.lastIndex,
-                    )
-                    if (slot.index != cur) moveWithin(id, slot.index)
-                    dragOffset = slot.residual
-                    // 换位后槽位顶边整体挪了 (index − cur) 个行高，把「想待的位置」对齐过去
-                    dragVisualY = slotTop + (slot.index - cur) * rowH + slot.residual
-                    // 贴住上下边时自动滚动，把前面 / 后面的曲目露出来：
-                    // 滚动只改槽位，被拖行的视觉位置不动，下一次归一化会继续换位
+                    // 落点：幽灵中心压在哪个槽位上，就把被拖行换到那个槽位的下标。
+                    // 行等高 ⇒ 槽位位置与顺序无关，换完位下一帧不会再判成另一个槽位，不会来回跳。
+                    val center = dragVisualY + rowH / 2f
+                    val target = info.visibleItemsInfo.firstOrNull {
+                        it.key != id && center >= it.offset && center < it.offset + it.size
+                    }?.index
+                    if (target != null) {
+                        val cur = dragQueue.indexOfFirst { it.id == id }
+                        if (cur >= 0 && cur != target) moveWithin(id, target)
+                    }
+                    // 贴住上下边时自动滚动：滚动只带着列表走，幽灵停在手指处，
+                    // 新露出来的行被幽灵压到就换位 —— 手感就是「列表慢慢滚，行一直按在我手里」
                     val step = DragAutoScroll.step(
-                        center = dragVisualY + rowH / 2f,
+                        center = center,
                         viewportStart = info.viewportStartOffset,
                         viewportEnd = info.viewportEndOffset,
                         edge = edgePx,
@@ -619,7 +621,7 @@ fun FullscreenPlayer(
             fun commitDrag() {
                 val order = dragQueue.toList()
                 dragId = null
-                dragOffset = 0f
+                dragRowH = 0f
                 PlaylistDrag.active = false
                 PlaybackController.reorderQueue(order)
             }
@@ -665,96 +667,157 @@ fun FullscreenPlayer(
                     }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(WebColors.Border))
-                LazyColumn(
-                    state = playlistState,
-                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp, vertical = 6.dp),
+                // 列表与幽灵层同处一个坐标系：LazyColumn 的内边距挪到这个 Box 上，
+                // 这样 layoutInfo 的 offset 与幽灵的 offset 都相对同一个左上角，不用加偏移。
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                 ) {
-                    itemsIndexed(dragQueue, key = { _, file -> file.id }) { _, file ->
-                        val playing = file.id == item.file.id
-                        val dragging = dragId == file.id
-                        // 被拖行只画 ±半行的残差（槽位已经跟手换过位置），其余行不做任何让位：
-                        // 队列顺序本身就是最新顺序，让位是布局自己完成的事。
-                        // 每帧变化的只有 dragOffset，留在 graphicsLayer 里读，避免整列每帧重组。
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                // 被拖起来的那一行画在其它行之上，并随手指上下位移
-                                .zIndex(if (dragging) 1f else 0f)
-                                .graphicsLayer { translationY = if (dragging) dragOffset else 0f }
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    when {
-                                        // 拖动中必须是不透明底，否则会透出被它盖住的下面几行
-                                        dragging -> panelSolid
-                                        playing -> accent.copy(alpha = 0.2f)
-                                        else -> Color.Transparent
+                    LazyColumn(
+                        state = playlistState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            // 长按拖拽的手势挂在**列表容器**上，不挂在行上（2026-11-30 第二次重做）：
+                            // 行挂在行上时，只要它在 LazyColumn 里换了位 / 被回收，行的 pointerInput
+                            // 就可能被重建，手势当场结束 —— 用户看到的就是「还没松手，项目就被放下」。
+                            // 挂在容器上则与行的生命周期无关：行随便换位、随便回收，按住的手势都在。
+                            .pointerInput(Unit) {
+                                val slop = viewConfiguration.touchSlop
+                                val longPressMs = viewConfiguration.longPressTimeoutMillis
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(
+                                        requireUnconsumed = false,
+                                        pass = PointerEventPass.Initial,
+                                    )
+                                    var dragging = false
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) break
+                                        if (!dragging) {
+                                            // 手指先动 = 想滚动 / 想点击，本轮不抢
+                                            if ((change.position - down.position).getDistance() > slop) break
+                                            if (change.uptimeMillis - down.uptimeMillis < longPressMs) continue
+                                            // 长按成立：命中按下点所在的那一行
+                                            val row = playlistState.layoutInfo.visibleItemsInfo.firstOrNull {
+                                                change.position.y >= it.offset &&
+                                                    change.position.y < it.offset + it.size
+                                            } ?: break
+                                            val id = row.key as? Long ?: break
+                                            dragId = id
+                                            dragVisualY = row.offset.toFloat()
+                                            dragRowH = row.size.toFloat()
+                                            // 拖列表期间禁掉横向翻页：手指斜着拖时 Pager 会抢走手势
+                                            PlaylistDrag.active = true
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            dragging = true
+                                        }
+                                        // 拖拽中在 Initial 阶段就把事件吃掉：列表自己不再滚
+                                        // （滚动完全交给贴边规则），外层弹层也拉不动
+                                        val dy = change.positionChange().y
+                                        change.consume()
+                                        dragVisualY += dy
                                     }
-                                )
-                                .combinedClickable(
-                                    onClick = {
-                                        PlaybackController.play(item.rj, file, item.work, state.queue)
-                                        // 走带滑出动画的 close，而不是直接置 false
-                                        close()
-                                    },
-                                    // 长按本身不改状态，只是让「长按后松手」不再触发 onClick；
-                                    // 真正进入拖拽由下面的拖拽检测器负责
-                                    onLongClick = {},
-                                )
-                                .pointerInput(file.id) {
-                                    detectDragGesturesAfterLongPress(
-                                        onDragStart = {
-                                            // 行必须已经在本地镜像里（正常情况一定在）
-                                            if (dragQueue.any { it.id == file.id }) {
-                                                dragId = file.id
-                                                dragOffset = 0f
-                                                // 起点 = 这一行当前的槽位顶边；之后手指位移只改 dragVisualY
-                                                dragVisualY = playlistState.layoutInfo.visibleItemsInfo
-                                                    .firstOrNull { it.key == file.id }
-                                                    ?.offset?.toFloat() ?: 0f
-                                                // 拖列表期间禁掉横向翻页：手指斜着拖时 Pager 会抢走手势
-                                                PlaylistDrag.active = true
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            }
-                                        },
-                                        onDrag = { change, amount ->
-                                            change.consume()
-                                            // 只累计「想待的位置」；换位 / 滚动全部交给帧循环
-                                            if (dragId != null) dragVisualY += amount.y
-                                        },
-                                        onDragEnd = { commitDrag() },
-                                        // 手势被打断（系统手势 / 来电）时同样按当前顺序提交，别白拖一场
-                                        onDragCancel = { commitDrag() },
-                                    )
+                                    // 松手 / 被系统打断都按当前顺序提交，顺序在拖动过程中已经改好
+                                    if (dragging) commitDrag()
                                 }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            // 左侧图标：平时是音符（视频为 ▶），进入拖拽后变成列表图标 —— 提示可以上下拖
-                            Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-                                if (dragging) {
-                                    PlaylistIcon(accent, Modifier.size(16.dp))
-                                } else {
-                                    Text(
-                                        if (file.playable && file.kind == "video") "▶" else "♪",
-                                        fontSize = 13.sp,
-                                        color = WebColors.Muted,
-                                    )
-                                }
-                            }
-                            Text(
-                                file.filename,
-                                fontSize = 14.sp,
-                                color = if (playing) accent else WebColors.Text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
+                            },
+                    ) {
+                        itemsIndexed(dragQueue, key = { _, file -> file.id }) { _, file ->
+                            val lifted = dragId == file.id
+                            PlaylistRowContent(
+                                file = file,
+                                playing = file.id == item.file.id,
+                                dragging = lifted,
+                                surface = panelSolid,
+                                accent = accent,
+                                // 被拎起来的那一行原地留空（真正的画面画在下面的幽灵层）
+                                modifier = Modifier
+                                    .alpha(if (lifted) 0f else 1f)
+                                    .combinedClickable(
+                                        onClick = {
+                                            PlaybackController.play(item.rj, file, item.work, state.queue)
+                                            // 走带滑出动画的 close，而不是直接置 false
+                                            close()
+                                        },
+                                        onLongClick = {},
+                                    ),
                             )
                         }
+                    }
+                    // 幽灵层：被拖起来的行单独画在列表**外面**，与行的布局 / 回收彻底解耦
+                    val lifted = dragQueue.firstOrNull { it.id == dragId }
+                    if (lifted != null && dragRowH > 0f) {
+                        PlaylistRowContent(
+                            file = lifted,
+                            playing = lifted.id == item.file.id,
+                            dragging = true,
+                            surface = panelSolid,
+                            accent = accent,
+                            modifier = Modifier
+                                .offset { IntOffset(0, dragVisualY.roundToInt()) }
+                                .zIndex(2f),
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * 播放列表的一行（列表项与拖拽幽灵层共用同一份渲染，避免两处样式走样）。
+ *
+ * 圆角 / 底色 / 内距都在这里：列表项额外挂点击与隐藏（被拎起来时原地留空），
+ * 幽灵层只负责位置，所以两层画出来必然一模一样。
+ */
+@Composable
+private fun PlaylistRowContent(
+    file: MediaFile,
+    playing: Boolean,
+    dragging: Boolean,
+    surface: Color,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                when {
+                    // 拖动中必须是不透明底，否则会透出被它盖住的行
+                    dragging -> surface
+                    playing -> accent.copy(alpha = 0.2f)
+                    else -> Color.Transparent
+                }
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // 左侧图标：平时是音符（视频为 ▶），拖起来后变成列表图标 —— 提示可以上下拖
+        Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+            if (dragging) {
+                PlaylistIcon(accent, Modifier.size(16.dp))
+            } else {
+                Text(
+                    if (file.playable && file.kind == "video") "▶" else "♪",
+                    fontSize = 13.sp,
+                    color = WebColors.Muted,
+                )
+            }
+        }
+        Text(
+            file.filename,
+            fontSize = 14.sp,
+            color = if (playing) accent else WebColors.Text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
