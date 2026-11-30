@@ -170,7 +170,12 @@ private fun DrawScope.arrowHead(
     }
 }
 
-/** 顶栏左侧菜单按钮：三条横线。 */
+/**
+ * 顶栏左侧菜单按钮：三条横线（无外框，2026-11-30 去掉了 32dp 圆形与描边）。
+ *
+ * 线长按 24 基准从 3.5→20.5 拉长到 2.5→21.5，配色 20dp 尺寸下实测比原来长四分之一左右：
+ * 没有圆底之后裸线条需要更长一点才够显眼。
+ */
 @Composable
 fun MenuIcon(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
@@ -179,8 +184,8 @@ fun MenuIcon(tint: Color, modifier: Modifier = Modifier) {
         listOf(7f, 12f, 17f).forEach { y ->
             drawLine(
                 color = tint,
-                start = Offset(3.5f * u, y * u),
-                end = Offset(20.5f * u, y * u),
+                start = Offset(2.5f * u, y * u),
+                end = Offset(21.5f * u, y * u),
                 strokeWidth = stroke,
                 cap = StrokeCap.Round,
             )

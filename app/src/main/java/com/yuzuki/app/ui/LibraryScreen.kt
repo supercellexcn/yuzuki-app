@@ -104,11 +104,15 @@ private val TOP_SORTS = listOf(
  */
 private const val FLOAT_COND_H = 40
 
-/** 页面级间距（.content padding: 14px 20px 24px / .grid gap: 16px）。 */
-private const val PAGE_PAD_H = 20
+/**
+ * 页面级间距（2026-11-30 收紧）：左右内距与列 / 行间距统一取 [GridMath]，
+ * 库页 / 收藏 / 历史三处不再各写 20 / 16。
+ */
+private const val PAGE_PAD_H = GridMath.PAD_H
 private const val PAGE_PAD_TOP = 14
 private const val PAGE_PAD_BOTTOM = 24
-private const val GRID_GAP = 16
+private const val GRID_GAP_H = GridMath.GAP_H
+private const val GRID_GAP_V = GridMath.GAP_V
 
 /** SharedPreferences(yuzuki_ui) 里记录库页视图形态的键。 */
 private const val KEY_LIBRARY_VIEW = "library_view"
@@ -427,12 +431,16 @@ fun LibraryScreen(
                     else -> BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         // 图片模式：卡片全是正方形，高度跟列宽走。但 Fixed 列宽会把除不尽的余数补给前几列
                         // （实测 1280px 屏左列 557 / 右列 556），而瀑布流两列各自累加 y，1px 落差会一路放大。
-                        // 这里按整数列宽算一个统一封面高度，两列严格等高。
+                        // 这里按整数列宽算一个统一封面高度，两列严格等高（列宽见 GridMath.cellWidthPx）。
                         val coverHeight = if (LibraryState.imageMode) {
-                            val gapPx = with(density) { GRID_GAP.dp.roundToPx() }
+                            val gapPx = with(density) { GRID_GAP_H.dp.roundToPx() }
                             val padPx = with(density) { PAGE_PAD_H.dp.roundToPx() }
-                            val cellPx =
-                                (constraints.maxWidth - padPx * 2 - gapPx * (columns - 1)) / columns
+                            val cellPx = GridMath.cellWidthPx(
+                                totalWidthPx = constraints.maxWidth,
+                                padPx = padPx,
+                                gapPx = gapPx,
+                                columns = columns,
+                            )
                             with(density) { cellPx.toDp() }
                         } else {
                             null
@@ -446,8 +454,8 @@ fun LibraryScreen(
                                 top = feedTopPad,
                                 bottom = PAGE_PAD_BOTTOM.dp,
                             ),
-                            horizontalArrangement = Arrangement.spacedBy(GRID_GAP.dp),
-                            verticalItemSpacing = GRID_GAP.dp,
+                            horizontalArrangement = Arrangement.spacedBy(GRID_GAP_H.dp),
+                            verticalItemSpacing = GRID_GAP_V.dp,
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             // 小红书式瀑布流：两列各自按卡片自然高度向下排，彼此互不影响
@@ -562,16 +570,16 @@ private fun LibraryTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // 菜单按钮：32 × 32 圆形 + 1px 边框，点击打开 web 式侧栏抽屉
+            // 菜单按钮：只有三条横线，没有圆底 / 描边（2026-11-30 按用户要求去掉）。
+            // 点击区仍留 32dp，圆形 clip 只用于让点击涟漪是圆的，无底色时看不见。
             Box(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .border(1.dp, WebColors.Border, CircleShape)
                     .clickable(onClick = onOpenDrawer),
                 contentAlignment = Alignment.Center,
             ) {
-                MenuIcon(WebColors.Text, Modifier.size(18.dp))
+                MenuIcon(WebColors.Text, Modifier.size(20.dp))
             }
 
             Row(

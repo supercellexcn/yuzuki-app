@@ -452,6 +452,27 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   sha256 `115042d4…cf5b295b9`（10 637 810 字节，`versionCode=1085`），已 `adb install -r` 到无线调试设备
   `192.168.5.16:39697`。
 
+**顶栏菜单按钮去掉圆底**（`ui/LibraryScreen.kt` + `ui/UiIcons.kt`）
+
+- 原来的 32dp 圆形 + 1dp 描边整个去掉，只剩三条横线；点击区仍 32dp（周围间距不变），
+  `clip(CircleShape)` 保留只为让点击涟漪是圆的（无底色时不可见）。
+- 线条按 24 基准从 `3.5→20.5` 拉长到 `2.5→21.5`，图标 18dp→20dp，实际线长 12.75dp → 15.8dp。
+- `MenuIcon` 只被这一处使用，改画法不影响底部 Tab 的「滑块」图标。
+
+**卡片网格收紧、卡片变宽**（`ui/GridMath.kt`，库页 / 收藏页 / 历史页共用）
+
+- 新增纯数值对象 `GridMath`：`PAD_H = 14`（原 20）、`GAP_H = 10`（原 16）、`GAP_V = 12`（原 16），
+  并收口列宽公式 `cellWidthPx(total, pad, gap, columns)`（**整数列宽、除不尽只舍不入**）。
+  此前公式在 `LibraryScreen` 与 `CollectionsScreen` 各写一遍，且历史页那条少扣了一条列缝。
+- 效果（360dp 屏、2 列）：单卡 **152dp → 161dp**，左右留白 20→14，列缝 16→10，行缝 16→12。
+  封面高度（图片模式 `coverHeight`）用同一组常量，两列继续严格等高。
+- 收藏页标题 / 标签 Tab / 列表容器 / 历史列表的左右内距一并改成 14dp，与卡片左边缘对齐。
+- 回归用例：`GridMathTest` 6 例（1080px/3 倍得 483px、除不尽只舍不入、三列扣两条列缝、
+  单列无列缝、宽度不足返回 0、间距取值）。`:app:testDebugUnitTest` **198 例全过**。
+- Release `0.2.7` 已构建并发布共享：`yuzuki-0.2.7-1130-1626.apk` + `yuzuki-latest.apk`，
+  sha256 `31334d6b…2c7f8d`（`versionCode=1086`），已 `adb install -r` 到 `192.168.5.16:39697`。
+
+
 ## 分阶段状态
 
 | 阶段 | 内容 | 状态 |

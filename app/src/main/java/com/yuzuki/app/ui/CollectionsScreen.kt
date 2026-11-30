@@ -128,7 +128,7 @@ fun FavoritesScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 14.dp),
+                .padding(start = GridMath.PAD_H.dp, end = GridMath.PAD_H.dp, top = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("我的收藏", fontSize = 22.5.sp, fontWeight = FontWeight.Bold, color = WebColors.Text)
@@ -160,7 +160,7 @@ fun FavoritesScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 20.dp)
+                            .padding(horizontal = GridMath.PAD_H.dp)
                             .clip(RoundedCornerShape(14.dp)),
                     ) {
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -177,17 +177,21 @@ fun FavoritesScreen(
                         }
                     }
                 } else {
-                    // 详情 / 封面模式与库页同参数：列数跟屏宽、gap 16、左右 20、顶 14、底 24；
-                    // 封面模式下按整数列宽算统一封面高度，避免两列 1px 落差在瀑布流里累积。
+                    // 详情 / 封面模式与库页同参数（全部取 GridMath）：左右 14、列缝 10、行缝 12、
+                    // 顶 14、底 24；封面模式下按整数列宽算统一封面高度，避免两列 1px 落差在瀑布流里累积。
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val columns =
                             if (LocalConfiguration.current.screenWidthDp >= 600) 3 else 2
                         val density = LocalDensity.current
                         val coverHeight = if (LibraryState.imageMode) {
-                            val gapPx = with(density) { 16.dp.roundToPx() }
-                            val padPx = with(density) { 20.dp.roundToPx() }
-                            val cellPx =
-                                (constraints.maxWidth - padPx * 2 - gapPx * (columns - 1)) / columns
+                            val gapPx = with(density) { GridMath.GAP_H.dp.roundToPx() }
+                            val padPx = with(density) { GridMath.PAD_H.dp.roundToPx() }
+                            val cellPx = GridMath.cellWidthPx(
+                                totalWidthPx = constraints.maxWidth,
+                                padPx = padPx,
+                                gapPx = gapPx,
+                                columns = columns,
+                            )
                             with(density) { cellPx.toDp() }
                         } else {
                             null
@@ -195,10 +199,13 @@ fun FavoritesScreen(
                         LazyVerticalStaggeredGrid(
                             columns = StaggeredGridCells.Fixed(columns),
                             contentPadding = PaddingValues(
-                                start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp,
+                                start = GridMath.PAD_H.dp,
+                                end = GridMath.PAD_H.dp,
+                                top = 14.dp,
+                                bottom = 24.dp,
                             ),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalItemSpacing = 16.dp,
+                            horizontalArrangement = Arrangement.spacedBy(GridMath.GAP_H.dp),
+                            verticalItemSpacing = GridMath.GAP_V.dp,
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             staggeredItems(visibleWorks, key = { it.rjCode }) { work ->
@@ -229,7 +236,7 @@ fun FavoritesScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp),
+                        .padding(start = GridMath.PAD_H.dp, end = GridMath.PAD_H.dp, top = 14.dp, bottom = 24.dp),
                 ) {
                     if (entries.isEmpty()) {
                         FavoritesEmpty(loaded)
@@ -408,9 +415,14 @@ fun HistoryScreen(
                 // 同库页：图片模式封面统一高度，避免两列 1px 列宽差在瀑布流里一路累积
                 val coverHeight = if (LibraryState.imageMode) {
                     val density = LocalDensity.current
-                    val gapPx = with(density) { 16.dp.roundToPx() }
-                    val padPx = with(density) { 20.dp.roundToPx() }
-                    val cellPx = (constraints.maxWidth - padPx * 2 - gapPx) / 2
+                    val gapPx = with(density) { GridMath.GAP_H.dp.roundToPx() }
+                    val padPx = with(density) { GridMath.PAD_H.dp.roundToPx() }
+                    val cellPx = GridMath.cellWidthPx(
+                        totalWidthPx = constraints.maxWidth,
+                        padPx = padPx,
+                        gapPx = gapPx,
+                        columns = 2,
+                    )
                     with(density) { cellPx.toDp() }
                 } else {
                     null
@@ -419,10 +431,13 @@ fun HistoryScreen(
                     columns = StaggeredGridCells.Fixed(2),
                     state = cardState,
                     contentPadding = PaddingValues(
-                        start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp,
+                        start = GridMath.PAD_H.dp,
+                        end = GridMath.PAD_H.dp,
+                        top = 14.dp,
+                        bottom = 24.dp,
                     ),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalItemSpacing = 16.dp,
+                    horizontalArrangement = Arrangement.spacedBy(GridMath.GAP_H.dp),
+                    verticalItemSpacing = GridMath.GAP_V.dp,
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     item(span = StaggeredGridItemSpan.FullLine, key = "head") {
@@ -462,7 +477,10 @@ fun HistoryScreen(
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(
-                    start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp,
+                    start = GridMath.PAD_H.dp,
+                    end = GridMath.PAD_H.dp,
+                    top = 14.dp,
+                    bottom = 24.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f),
