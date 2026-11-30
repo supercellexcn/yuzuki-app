@@ -503,8 +503,11 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
 
 **播放器：文件名滚动 + 定时关闭（2026-11-30，0.2.13）**
 
-- **长文件名自动左右滚动**（`ui/PlayerUI.kt`）：播放页「当前文件名」那行小字与播放列表每一行的文件名，
+- **长文件名自动左右滚动**（`ui/PlayerUI.kt`、`ui/WorkDetailScreen.kt`）：播放页「当前文件名」那行小字、
+  播放列表每一行的文件名、**作品详情页「文件」树里的每一行**（含目录名），
   从「单行 + 省略号」改成 Foundation 官方 `Modifier.basicMarquee()`，不自研滚动。
+  - 0.2.13 首版只改了播放页两处，用户实际看到的是**详情页文件树**（`Track01：奴隷くん、購入…`），
+    0.2.15 补上这一处 —— 三处共用同一组参数。
   - **必须显式 `iterations = Int.MAX_VALUE`**：1.7.4 的 `MarqueeDefaults.Iterations` 是 **3**
     （`MarqueeDefaults` 静态初始化 `iconst_3`），而 `MarqueeModifierNode.runAnimation` 开头就是
     `if (iterations <= 0) return` —— 用默认值只滚 3 遍就永久静止，参数不变也不会重启，
@@ -513,8 +516,8 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   - 只在文本宽度超过可用宽度时滚；放得下完全静止。节奏：起始停 1.2s → 30dp/s 匀速
     （`MarqueeDefaults.Velocity`）→ 末尾停 1.2s → 回卷重来；`spacing` 保留库默认 1/3 容器宽，
     回卷时前后两段之间留白。
-  - 前提：文本必须有**有界宽度**。播放列表行保留 `Modifier.weight(1f)`，播放页那行用 `fillMaxWidth()`；
-    两处都显式 `maxLines = 1` + `softWrap = false`（`basicMarquee` 只对单行有意义）。
+  - 前提：文本必须有**有界宽度**。播放列表行 `weight(1f)`、播放页那行 `fillMaxWidth()`、
+    详情页文件行 `weight(1f)`（在其外层 `Row(weight(1f))` 内）；三处都显式 `maxLines = 1` + `softWrap = false`。
 - **均衡器预留位改为定时关闭**（`ui/PlayerUI.kt`、`ui/UiIcons.kt`、`playback/*`）：
   - 图标换成手绘 `AlarmIcon`（圆表盘 + 顶钮 + 两侧铃耳 + 时针 / 分针 + 两只脚，24 基准 / 1.7 单位线宽），
     已无任何引用的 `EqualizerIcon` 删除。

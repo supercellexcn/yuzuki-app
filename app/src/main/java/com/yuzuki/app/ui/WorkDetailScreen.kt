@@ -12,7 +12,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -77,7 +79,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -534,6 +535,7 @@ private fun FileListBlock(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FileRow(
     file: MediaFile,
@@ -586,13 +588,24 @@ private fun FileRow(
                     )
                     Box(Modifier.width(6.dp))
                 }
+                // 文件树里的名字普遍很长（「Track01：奴隷くん、購入…」这类日文标题），
+                // 单行省略号看不全，改成官方 basicMarquee 自动左右滚动。
+                // iterations 必须显式无限：1.7.4 的 MarqueeDefaults.Iterations 是 3，
+                // 滚三遍后 runAnimation 直接 return，之后永久静止（看起来就是没滚）。
                 Text(
                     file.filename,
                     fontSize = 15.sp,
                     fontWeight = if (file.isDir) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (playing) accent else WebColors.Text,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
+                    modifier = Modifier
+                        .weight(1f)
+                        .basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            initialDelayMillis = 1200,
+                            repeatDelayMillis = 1200,
+                        ),
                 )
             }
             if (!file.isDir) {

@@ -25,3 +25,6 @@ captures/
 # 系统
 .DS_Store
 Thumbs.db
+
+# 排查问题时抓的临时截图
+screen_tmp.png
