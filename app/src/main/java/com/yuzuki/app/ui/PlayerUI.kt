@@ -247,8 +247,9 @@ fun FullscreenPlayer(
                     )
                     // 当前播放的文件名：队列里换曲 / 冷启动恢复都要能一眼看出在放哪个文件。
                     // 文件名常常长过一屏（「01 - 场景名（台本+SE）.wav」这类），
-                    // 单行省略号看不全，改为官方 basicMarquee：只在溢出时滚动，
-                    // 起始停 1.2s、30dp/s、末尾停 1.2s 后回卷（Foundation 默认速度，成熟做法）。
+                    // 单行省略号看不全，改为官方 basicMarquee：只在溢出时滚动。
+                    // 注意 iterations 必须显式给 Int.MAX_VALUE —— 1.7.4 的 MarqueeDefaults.Iterations 是 3，
+                    // 滚三遍后 runAnimation 直接 return，之后永久静止（看起来就像没滚过）。
                     Text(
                         text = item.file.filename,
                         fontSize = 12.sp,
@@ -257,7 +258,11 @@ fun FullscreenPlayer(
                         softWrap = false,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .basicMarquee(),
+                            .basicMarquee(
+                                iterations = Int.MAX_VALUE,
+                                initialDelayMillis = 1200,
+                                repeatDelayMillis = 1200,
+                            ),
                     )
                     if (work != null && work.circle.isNotBlank()) {
                         val circleFav = FavoritesState.circles.contains(work.circle)
@@ -731,8 +736,9 @@ private fun PlaylistRowContent(
                 )
             }
         }
-        // 文件名：路径式长名字（「01 - 场景（台本+SE）.wav」）在窄行里被省略号吃掉，
-        // 这里改用官方 basicMarquee —— 放得下时完全静止，溢出才滚动，速度取库默认 30dp/s
+        // 文件名：路径式长名字（「01 - 场景（台本+SE）.wav」）在窄行里被截断看不全，
+        // 这里用官方 basicMarquee。iterations 必须显式无限：库默认只滚 3 遍，
+        // 用完就永久静止（见播放页同处注释），速度 / 停顿仍取库默认 30dp/s、各 1.2s。
         Text(
             file.filename,
             fontSize = 14.sp,
@@ -741,7 +747,11 @@ private fun PlaylistRowContent(
             softWrap = false,
             modifier = Modifier
                 .weight(1f)
-                .basicMarquee(),
+                .basicMarquee(
+                    iterations = Int.MAX_VALUE,
+                    initialDelayMillis = 1200,
+                    repeatDelayMillis = 1200,
+                ),
         )
     }
 }
