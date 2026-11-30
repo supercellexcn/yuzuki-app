@@ -448,6 +448,9 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   播放器 `ChipShape`（改为引用令牌，视觉不变）。`WorkDetailScreen` 里引用 `TagShape` 的标签自动跟随。
 - 刻意不动：列表模式 64dp 缩略图 8dp、详情页封面 10dp、播放列表整片 14dp、设置卡片 `ShapeCard` 20dp。
 - 验证：`:app:assembleDebug` 通过、`:app:testDebugUnitTest` 全过；纯视觉令牌替换，未新增断言、未截图。
+- Release `0.2.6` 已构建并发布共享：`yuzuki-0.2.6-1130-1616.apk` + `yuzuki-latest.apk`，
+  sha256 `115042d4…cf5b295b9`（10 637 810 字节，`versionCode=1085`），已 `adb install -r` 到无线调试设备
+  `192.168.5.16:39697`。
 
 ## 分阶段状态
 
