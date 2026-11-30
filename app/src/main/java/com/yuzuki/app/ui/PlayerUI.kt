@@ -3,7 +3,6 @@ package com.yuzuki.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -67,13 +66,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.unit.sp
@@ -246,23 +240,13 @@ fun FullscreenPlayer(
                         overflow = TextOverflow.Ellipsis,
                     )
                     // 当前播放的文件名：队列里换曲 / 冷启动恢复都要能一眼看出在放哪个文件。
-                    // 文件名常常长过一屏（「01 - 场景名（台本+SE）.wav」这类），
-                    // 单行省略号看不全，改为官方 basicMarquee：只在溢出时滚动。
-                    // 注意 iterations 必须显式给 Int.MAX_VALUE —— 1.7.4 的 MarqueeDefaults.Iterations 是 3，
-                    // 滚三遍后 runAnimation 直接 return，之后永久静止（看起来就像没滚过）。
+                    // 用户 2026-11-30 决定不要跑马灯（会分心），恢复单行省略号。
                     Text(
                         text = item.file.filename,
                         fontSize = 12.sp,
                         color = WebColors.Muted,
                         maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .basicMarquee(
-                                iterations = Int.MAX_VALUE,
-                                initialDelayMillis = 1200,
-                                repeatDelayMillis = 1200,
-                            ),
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (work != null && work.circle.isNotBlank()) {
                         val circleFav = FavoritesState.circles.contains(work.circle)
@@ -736,22 +720,14 @@ private fun PlaylistRowContent(
                 )
             }
         }
-        // 文件名：路径式长名字（「01 - 场景（台本+SE）.wav」）在窄行里被截断看不全，
-        // 这里用官方 basicMarquee。iterations 必须显式无限：库默认只滚 3 遍，
-        // 用完就永久静止（见播放页同处注释），速度 / 停顿仍取库默认 30dp/s、各 1.2s。
+        // 文件名：用户 2026-11-30 决定不滚（长按详情页文件树可看全名），恢复单行省略号
         Text(
             file.filename,
             fontSize = 14.sp,
             color = if (playing) accent else WebColors.Text,
             maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                .weight(1f)
-                .basicMarquee(
-                    iterations = Int.MAX_VALUE,
-                    initialDelayMillis = 1200,
-                    repeatDelayMillis = 1200,
-                ),
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -1072,22 +1048,6 @@ private fun FavChip(
     }
 }
 
-/** 把弹层放在锚点正上方居中（越界时贴边）。 */
-private val AboveAnchorProvider = object : PopupPositionProvider {
-    override fun calculatePosition(
-        anchorBounds: IntRect,
-        windowSize: IntSize,
-        layoutDirection: LayoutDirection,
-        popupContentSize: IntSize,
-    ): IntOffset {
-        val x = anchorBounds.center.x - popupContentSize.width / 2
-        val y = anchorBounds.top - popupContentSize.height - 12
-        return IntOffset(
-            x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
-            y.coerceAtLeast(0),
-        )
-    }
-}
 
 /** 与 web 的 fmt() 一致：m:ss。 */
 private fun fmtTime(ms: Long): String {

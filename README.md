@@ -501,23 +501,19 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
 - Release `0.2.12`（换用成熟库）已构建并发布共享：`yuzuki-0.2.12-1130-1704.apk` + `yuzuki-latest.apk`，
   `versionCode=1091`，已 `adb install -r` 到 `192.168.5.16:39697`。
 
-**播放器：文件名滚动 + 定时关闭（2026-11-30，0.2.13）**
+**播放器：文件名滚动（0.2.13–0.2.15，**0.2.17 已撤销**）+ 定时关闭（0.2.13 起保留）**
 
-- **长文件名自动左右滚动**（`ui/PlayerUI.kt`、`ui/WorkDetailScreen.kt`）：播放页「当前文件名」那行小字、
-  播放列表每一行的文件名、**作品详情页「文件」树里的每一行**（含目录名），
-  从「单行 + 省略号」改成 Foundation 官方 `Modifier.basicMarquee()`，不自研滚动。
-  - 0.2.13 首版只改了播放页两处，用户实际看到的是**详情页文件树**（`Track01：奴隷くん、購入…`），
-    0.2.15 补上这一处 —— 三处共用同一组参数。
-  - **必须显式 `iterations = Int.MAX_VALUE`**：1.7.4 的 `MarqueeDefaults.Iterations` 是 **3**
+- **长文件名自动左右滚动**（`ui/PlayerUI.kt`、`ui/WorkDetailScreen.kt`）——已撤销，仅作记录：
+  - **0.2.17 全部撤掉**（用户：滚动分心）：播放页「当前文件名」、播放列表行、详情页文件树三处
+    都恢复 `maxLines = 1` + `TextOverflow.Ellipsis`；`basicMarquee` 与 `MarqueeText` 相关参数一并移除。
+    全名改由**详情页文件行长按**查看（见下条）。
+  - 当初的改法与踩坑（留档，避免以后重犯）：三处改用 Foundation `Modifier.basicMarquee()`；
+    0.2.13 只改了播放页两处，用户实际看到的是详情页文件树，0.2.15 才补上；
+    **必须显式 `iterations = Int.MAX_VALUE`** —— 1.7.4 的 `MarqueeDefaults.Iterations` 是 **3**
     （`MarqueeDefaults` 静态初始化 `iconst_3`），而 `MarqueeModifierNode.runAnimation` 开头就是
-    `if (iterations <= 0) return` —— 用默认值只滚 3 遍就永久静止，参数不变也不会重启，
-    静止时文字只是被 `Clip` 裁掉，看起来就是「没滚过 / 被截断」。0.2.13 首版正是踩了这个坑。
-    `Int.MAX_VALUE` 在 `createMarqueeAnimationSpec` 里走 `infiniteRepeatable` 分支，才是真正常滚。
-  - 只在文本宽度超过可用宽度时滚；放得下完全静止。节奏：起始停 1.2s → 30dp/s 匀速
-    （`MarqueeDefaults.Velocity`）→ 末尾停 1.2s → 回卷重来；`spacing` 保留库默认 1/3 容器宽，
-    回卷时前后两段之间留白。
-  - 前提：文本必须有**有界宽度**。播放列表行 `weight(1f)`、播放页那行 `fillMaxWidth()`、
-    详情页文件行 `weight(1f)`（在其外层 `Row(weight(1f))` 内）；三处都显式 `maxLines = 1` + `softWrap = false`。
+    `if (iterations <= 0) return`，用默认值只滚 3 遍就永久静止，参数不变也不会重启，
+    静止时文字只是被 `Clip` 裁掉，看起来就是「没滚过 / 被截断」。
+  - 结论：长文件名不适合跑马灯（用户明确否掉），需要看全名时用「长按浮出气泡」这种按需交互。
 - **均衡器预留位改为定时关闭**（`ui/PlayerUI.kt`、`ui/UiIcons.kt`、`playback/*`）：
   - 图标换成手绘 `AlarmIcon`（圆表盘 + 顶钮 + 两侧铃耳 + 时针 / 分针 + 两只脚，24 基准 / 1.7 单位线宽），
     已无任何引用的 `EqualizerIcon` 删除。
@@ -546,6 +542,24 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   `ext` 缺失时退回 `filename` 的后缀；目录或无后缀返回空串，调用方不画这个 Text（不留空位）。
 - 回归：`ModelsTest` 新增 1 例覆盖「小写 / 带点 / 带空格 / 缺字段回退文件名 / 目录无后缀」，
   `:app:testDebugUnitTest` 共 **199 例全过**。
+
+**详情页文件行长按看全名（2026-11-30，0.2.17）**
+
+- 取消跑马灯后，长文件名的完整内容改为**长按某一行**查看：`FileRow` 由 `clickable` 换成
+  `combinedClickable(onClick = onOpen, onLongClick = onLongPress)`，长按在该行**正上方**弹出气泡，
+  内容是一整段完整文件名（不限行数，最宽 320dp，自动换行）。
+- 同一时刻只允许一个气泡：状态在 `FileListBlock` 里（`tipPath`），长按另一行会顶掉前一个；
+  3 秒后自动收起（`LaunchedEffect(tipPath)` + `delay(3000)`），点外部（`PopupProperties(focusable = true)`）
+  或点击/展开该行（`onOpen` 里先清 `tipPath`）也会立即收起。
+- 气泡样式：`WebColors.panel(null, 1f)` 不透明底 + `1dp` 边框 + 10dp 圆角 + 12/8 内距，
+  13sp 正文色，与深色面板一致。
+- 定位复用 `ui/AnchorPosition.kt` 的 `AboveAnchorProvider`（原来在 `PlayerUI` 里私有，
+  现在播放器音量 / 定时面板与全名气泡共用一份，`private` 改为 `internal`）。
+- 播放页的播放列表**不加长按交互**（用户要求暂时不动），只把跑马灯换回省略号。
+- Release `0.2.17` 已构建并发布共享：`yuzuki-0.2.17-1130-2030.apk` + `yuzuki-latest.apk`，
+  sha256 `45369c17…09f86a`（`versionCode=1096`，199 例单测全过），已 `adb install -r` 到
+  `adb-AVRK023C30015425-UDD0pW._adb-tls-connect._tcp`（`dumpsys` 核对 `1096` / `0.2.17`），
+  未启动、测试由用户自测。
 
 
 

@@ -14,9 +14,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -79,11 +80,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
 import com.yuzuki.app.data.AppContainer
 import com.yuzuki.app.data.FilterCond
 import com.yuzuki.app.data.ImageSave
@@ -95,7 +100,6 @@ import com.yuzuki.app.ui.theme.LocalAppearance
 import com.yuzuki.app.ui.theme.WebColors
 import com.yuzuki.app.ui.theme.pillTextStyle
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /*
@@ -494,6 +498,15 @@ private fun FileListBlock(
         ancestors.indices.all { i -> expanded.contains(ancestors.take(i + 1).joinToString("/")) }
     }
 
+    // 当前正在显示「全名气泡」的行（同一时刻只允许一个）。长按换行会顶掉上一个。
+    var tipPath by remember { mutableStateOf<String?>(null) }
+    // 3 秒后自动收起：长按松手后仍能读完，但不会一直挡着列表
+    LaunchedEffect(tipPath) {
+        val shown = tipPath ?: return@LaunchedEffect
+        delay(3000)
+        if (tipPath == shown) tipPath = null
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -516,7 +529,12 @@ private fun FileListBlock(
                 expanded = expanded.contains(file.relPath),
                 accent = accent,
                 showDivider = index != visible.lastIndex,
+                showTip = tipPath == file.relPath,
+                onLongPress = { tipPath = file.relPath },
+                onDismissTip = { if (tipPath == file.relPath) tipPath = null },
                 onOpen = {
+                    // 打开 / 展开目录时顺手收起气泡，避免它悬在刚变动的列表上
+                    tipPath = null
                     when {
                         file.isDir -> onToggleDir(file.relPath)
                         file.kind == "image" -> onOpenImage(file)
@@ -536,16 +554,19 @@ private fun FileRow(
     expanded: Boolean,
     accent: Color,
     showDivider: Boolean,
+    showTip: Boolean,
+    onLongPress: () -> Unit,
+    onDismissTip: () -> Unit,
     onOpen: () -> Unit,
 ) {
     // .file-item: gap 12 / padding 10 14 10 12+20*depth / 15px / 底边 1px
-    // 图片行**不再响应长按**（2026-11-25）：原来长按弹「设为作品封面 / 移动壁纸 / 桌面壁纸」，
-    // 用户要求图片长按不弹任何选项，所以这里只用普通 clickable。
+    // 图片行不再响应「图片专用」的长按菜单（2026-11-25 移除）；
+    // 2026-11-30 起长按统一只做一件事：在行上方浮出完整文件名（关闭跑马灯后的替代方案）。
     Box {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onOpen)
+                .combinedClickable(onClick = onOpen, onLongClick = onLongPress)
                 .background(if (playing) accent.copy(alpha = 0.2f) else Color.Transparent)
                 .padding(
                     start = (12 + file.depth() * 20).dp,
@@ -581,24 +602,15 @@ private fun FileRow(
                     )
                     Box(Modifier.width(6.dp))
                 }
-                // 文件树里的名字普遍很长（「Track01：奴隷くん、購入…」这类日文标题），
-                // 单行省略号看不全，改成官方 basicMarquee 自动左右滚动。
-                // iterations 必须显式无限：1.7.4 的 MarqueeDefaults.Iterations 是 3，
-                // 滚三遍后 runAnimation 直接 return，之后永久静止（看起来就是没滚）。
+                // 2026-11-30：关闭跑马灯（用户觉得滚动分心）。这里恢复单行省略号，
+                // 全名靠长按本行在上方浮出的气泡查看。
                 Text(
                     file.filename,
                     fontSize = 15.sp,
                     fontWeight = if (file.isDir) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (playing) accent else WebColors.Text,
                     maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier
-                        .weight(1f)
-                        .basicMarquee(
-                            iterations = Int.MAX_VALUE,
-                            initialDelayMillis = 1200,
-                            repeatDelayMillis = 1200,
-                        ),
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (!file.isDir) {
@@ -619,6 +631,27 @@ private fun FileRow(
                     .height(1.dp)
                     .background(WebColors.Border),
             )
+        }
+        // 长按出的全名气泡：锚点是本行，浮在行的正上方；
+        // 只这一个浮层，点外部 / 自动超时都会由 FileListBlock 收起。
+        if (showTip) {
+            Popup(
+                popupPositionProvider = AboveAnchorProvider,
+                onDismissRequest = onDismissTip,
+                properties = PopupProperties(focusable = true),
+            ) {
+                Text(
+                    file.filename,
+                    fontSize = 13.sp,
+                    color = WebColors.Text,
+                    modifier = Modifier
+                        .widthIn(max = 320.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(WebColors.panel(null, 1f))
+                        .border(1.dp, WebColors.Border, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
         }
     }
 }
