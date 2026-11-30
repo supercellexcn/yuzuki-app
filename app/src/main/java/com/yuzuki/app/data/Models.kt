@@ -38,6 +38,15 @@ data class MediaFile(
     val playable: Boolean get() = !isDir && (kind == "audio" || kind == "video")
 
     /**
+     * 列表行尾展示的扩展名：去掉前导点、统一大写；服务端没给 `ext` 时退回文件名后缀。
+     * 无后缀（例如目录，或服务端漏字段且文件名没点）返回空串，调用方据此决定要不要占位。
+     */
+    val extLabel: String
+        get() = ext.trim().trimStart('.').ifBlank {
+            filename.substringAfterLast('.', "")
+        }.uppercase()
+
+    /**
      * 所在目录：rel_path 去掉文件名，根目录文件返回 ""。
      * 播放列表以「同目录」为边界（图片查看器的同目录切换也复用它），
      * 所以目录算法只能有这一处，别在外层再抄一遍 substringBeforeLast。

@@ -130,13 +130,6 @@ private fun kindIcon(kind: String): String = when (kind) {
     else -> "file"
 }
 
-/** FileList.actionLabel：图片「查看」、音视频「播放」。 */
-private fun actionLabel(kind: String): String = when (kind) {
-    "image" -> "查看"
-    "audio", "video" -> "播放"
-    else -> ""
-}
-
 /**
  * 作品详情的内容体（2026-11-25 起不再是一个整页界面，而是详情弹出框里的内容）。
  *
@@ -610,10 +603,12 @@ private fun FileRow(
             }
             if (!file.isDir) {
                 Text(formatSize(file.size), fontSize = 13.sp, color = WebColors.Muted)
-            }
-            val action = if (file.isDir) "" else actionLabel(file.kind)
-            if (action.isNotEmpty()) {
-                Text(action, fontSize = 13.sp, color = WebColors.Muted)
+                // 行尾原来显示「播放 / 查看」：音频列表里每行都一样，没有信息量；
+                // 换成扩展名（WAV / MP3 / PNG），一眼能看出格式
+                val ext = file.extLabel
+                if (ext.isNotEmpty()) {
+                    Text(ext, fontSize = 13.sp, color = WebColors.Muted)
+                }
             }
         }
         if (showDivider) {

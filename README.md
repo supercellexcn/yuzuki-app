@@ -538,6 +538,15 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
     `adb-AVRK023C30015425-UDD0pW._adb-tls-connect._tcp`（`dumpsys` 核对 `1092` / `0.2.13`），
     未启动、测试由用户自测。
 
+**详情页文件行的行尾改为扩展名（2026-11-30，0.2.16）**
+
+- 原来的「播放 / 查看」由 `actionLabel(kind)` 生成：音频列表里每行都是同一句「播放」，没有信息量。
+  现在删掉 `actionLabel`，行尾改显示扩展名（`WAV` / `MP3` / `PNG`），与左侧文件类型图标互补。
+- 扩展名取 `MediaFile.extLabel`（`data/Models.kt` 派生属性）：去前导点、统一大写、去空白；
+  `ext` 缺失时退回 `filename` 的后缀；目录或无后缀返回空串，调用方不画这个 Text（不留空位）。
+- 回归：`ModelsTest` 新增 1 例覆盖「小写 / 带点 / 带空格 / 缺字段回退文件名 / 目录无后缀」，
+  `:app:testDebugUnitTest` 共 **199 例全过**。
+
 
 
 ## 分阶段状态

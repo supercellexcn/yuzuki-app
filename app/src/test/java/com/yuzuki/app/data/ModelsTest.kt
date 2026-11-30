@@ -33,6 +33,30 @@ class ModelsTest {
     }
 
     @Test
+    fun 行尾扩展名去点大写且可回退文件名后缀() {
+        assertEquals("WAV", file(filename = "01 - 场景.wav", ext = "wav").extLabel)
+        // 服务端带前导点 / 大写 / 空格都要归一
+        assertEquals("MP3", file(filename = "a.mp3", ext = ".MP3").extLabel)
+        assertEquals("FLAC", file(filename = "b.flac", ext = " flac ").extLabel)
+        // ext 缺失时退回文件名后缀
+        assertEquals("PNG", file(filename = "cover.png", ext = "").extLabel)
+        // 目录 / 无后缀：空串，调用方不占位
+        assertEquals("", file(filename = "Track", ext = "", isDir = true).extLabel)
+        assertEquals("", file(filename = "Track", ext = "").extLabel)
+    }
+
+    private fun file(filename: String, ext: String, isDir: Boolean = false) = MediaFile(
+        id = 1L,
+        filename = filename,
+        relPath = "Track/$filename",
+        ext = ext,
+        kind = if (isDir) "dir" else "audio",
+        isDir = isDir,
+        size = 1024L,
+        sortOrder = 0,
+    )
+
+    @Test
     fun prefs条件可往返() {
         val json = LibraryPrefs(
             conditions = listOf(FilterCond("actor", "声优X"), FilterCond("tag", "标签Y")),
