@@ -153,6 +153,11 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
 > 未引入 Retrofit、kotlinx-serialization、Room、Coil、Navigation Compose、Paging、ffmpeg decoder，
 > 改以等价自实现替代（OkHttp+org.json 解析、JSON 快照离线缓存、自写图片缓存与返回栈）。
 > 功能覆盖不变，偏差逐条记录在 `方案.md` §15.2。
+>
+> **唯一例外（2026-11-30）**：播放列表拖动排序引入 `sh.calvin.reorderable:reorderable:2.5.1`
+>（Compose Foundation 1.7+，与本工程 BOM 2024.10.00 / Kotlin 2.0.21 对齐）。
+> 自研三版拖拽都被「手势挂在行上、行由 LazyColumn 回收/换位」这一点反复坑到（脱手、重影、抖动），
+> 用户决定改用业界成熟实现；它是纯 Compose 库、无注解处理器，不影响原有构建风险面。
 
 ## 使用
 
@@ -472,29 +477,29 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
 - Release `0.2.7` 已构建并发布共享：`yuzuki-0.2.7-1130-1626.apk` + `yuzuki-latest.apk`，
   sha256 `31334d6b…2c7f8d`（`versionCode=1086`），已 `adb install -r` 到 `192.168.5.16:39697`。
 
-**播放列表拖动排序重做（2026-11-30，0.2.8 → 0.2.9）**
+**播放列表拖动排序重做（2026-11-30，0.2.8 → 0.2.12 改用成熟库）**
 
 - **修的 BUG**：① 从下方往最上面拖，按住那项消失后手势脱手；② 按住一项往下拖会把整个列表关掉。
-- ① 的根因（两版都没根治，最终换架构）：v1「顺序不动、只靠 `translationY` 跟手」时被拖行的
-  **布局槽位**留在原下标，贴边滚动把槽位推出可视区后 LazyColumn 回收该行，它的 `pointerInput` 随之消失
-  → 手势 cancel；v2 改成拖动中真换位后，行一换位仍可能被 LazyColumn 重建，压到列表顶部时同样断。
-  共同点是**手势依赖行节点存活**，所以 v3（0.2.9）把手势挪到**列表容器**上、被拖行改由列表**外面**的幽灵层绘制：
-  - 长按在容器的 `pointerInput` 里基于 `uptimeMillis` 判定（Initial 阶段），命中按下点所在的行；
-  - 拖拽期间容器在 Initial 阶段 `consume()`：列表自己不再滚，滚动只由贴边规则（`DragAutoScroll`）驱动；
-  - 幽灵层 = `PlaylistRowContent`（与列表项共用同一份渲染）按 `dragVisualY` 绝对定位，
-    行怎么换位、怎么被回收都不影响它 —— 手指不松，行就一直按在手上，列表自己慢慢滚；
-  - 落点 = 幽灵中心压到哪个槽位就把被拖行换到那个下标；行等高 ⇒ 槽位与顺序无关，换完位不会来回跳；
-  - 顺序在拖动过程中就改好，松手只需 `reorderQueue` 提交一次。`ReorderSlide`、`PlaylistSlotMath` 均已删除。
+- ① 经历四版，最终**改用成熟库**（结论写在这里，避免以后又自研一遍）：
+  - v1「顺序不动、只靠 `translationY` 跟手」：被拖行的布局槽位留在原下标，贴边滚动把槽位推出可视区后
+    LazyColumn 回收该行，`pointerInput` 随之消失 → 松手前就被放下；
+  - v2「拖动中真换位 + 半行归一化」：行一换位仍可能被重建，压到列表顶部同样断；
+  - v3「手势提到容器 + 幽灵层（列表外绘制）」：手势稳了，但出现**双份绘制**（隐藏行 + 幽灵行）
+    造成的重影，以及贴边时每帧判槽位、滚动与换位时序错开造成的抖动；
+  - 共同病根：**拖拽几何与 LazyColumn 的行生命周期耦合**。改为 `sh.calvin.reorderable:reorderable:2.5.1` ——
+    单份绘制、行内平移、跨过半行才换位、滚动量与位移同源，几何全由库维护。
+    我们只保留两件事：`onMove` 里同步本地顺序（必须同步，不能 `launch`），
+    以及 `onDragStarted/onDragStopped` 开关 `PlaylistDrag`（禁横向翻页 + 让弹层下拉关闭失效）。
+  - 随之删除：`ReorderSlide`（0.2.8）、`PlaylistSlotMath`（0.2.9 起草即废）、`DragAutoScroll`
+    （库自带贴边滚动），自研手势与幽灵层代码一并移除。
 - ② 的根因：`SheetPanel` 的下拉关闭手势在 Initial pass 观察，只看坐标不看内层状态；
   列表在顶部时（`atTop = true`）往下一拖就接管并驱动 `offsetPx`，松手过 1/4 框高即关框。
   现在 `SheetPanel` 新增 `dragSuppressed: () -> Boolean`，播放列表传 `{ PlaylistDrag.active }`：
   长按排序期间整轮跳过接管，也**不 consume**（原先的 `change.consume()` 还会让内层拖拽判定被 cancel）。
   详情弹框用默认 `false`。
-- 回归：`:app:testDebugUnitTest` **194 例全过**（原 202 例里删掉了 `ReorderSlideTest` 4 例与
-  `PlaylistSlotMathTest` 8 例 —— 这两套几何已随实现删除）；手势本身无 UI 测试，靠真机验收。
-- Release `0.2.8`（换位式，仍会脱手）：`yuzuki-0.2.8-1130-1642.apk`，sha256 `1b335b47…c1c58c95`。
-- Release `0.2.9`（幽灵层版）已构建并发布共享：`yuzuki-0.2.9-1130-1650.apk` + `yuzuki-latest.apk`，
-  sha256 `53bf5247…36e3ce`（`versionCode=1088`），已 `adb install -r` 到 `192.168.5.16:39697`。
+- 回归：`:app:testDebugUnitTest` **190 例全过**（自研拖拽几何的 12 例随实现删除）；拖拽本身无 UI 测试。
+- Release `0.2.12`（换用成熟库）已构建并发布共享：`yuzuki-0.2.12-1130-1704.apk` + `yuzuki-latest.apk`，
+  `versionCode=1091`，已 `adb install -r` 到 `192.168.5.16:39697`。
 
 
 

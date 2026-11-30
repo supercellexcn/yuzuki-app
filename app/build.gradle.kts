@@ -96,6 +96,10 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.6.1")
     implementation("androidx.media3:media3-session:1.6.1")
 
+    // 播放列表拖动排序（2026-11-30）：改用业界成熟实现，不再自研拖拽几何。
+    // 2.5.1 面向 Compose Foundation 1.7（与本工程 BOM 2024.10.00 对齐）；3.x 换了破坏性 API 且要求 Compose 1.8。
+    implementation("sh.calvin.reorderable:reorderable:2.5.1")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     // S1 白名单策略的 JVM 断言（方案 §10）
