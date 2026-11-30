@@ -578,6 +578,8 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   （`:app:testDebugUnitTest` **201 例全过**）。
 - Release `0.2.18`：`yuzuki-0.2.18-1130-2038.apk` + `yuzuki-latest.apk`，
   sha256 `1737e9e2…f29ea69`（`versionCode=1097`），已 `adb install -r` 并核对版本，未启动、测试由用户自测。
+- Release `0.2.19`（恢复内容区下拉）：`yuzuki-0.2.19-1130-2049.apk` + `yuzuki-latest.apk`，
+  sha256 `9f15ae56…03d48581`（`versionCode=1098`，201 例单测全过），已 `adb install -r` 并核对版本，未启动、测试由用户自测。
 - Release `0.2.17` 已构建并发布共享：`yuzuki-0.2.17-1130-2030.apk` + `yuzuki-latest.apk`，
   sha256 `45369c17…09f86a`（`versionCode=1096`，199 例单测全过），已 `adb install -r` 到
   `adb-AVRK023C30015425-UDD0pW._adb-tls-connect._tcp`（`dumpsys` 核对 `1096` / `0.2.17`），
@@ -1464,7 +1466,8 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   未启动、测试由用户自测。
 - 分支合并：2026-11-30 20:44 `feat/player-marquee-sleep-timer` 以 **fast-forward** 并入 `main`
   （`57f1307..889d589`，0.2.13~0.2.18 共 6 笔：跑马灯三次修正 → 撤销、行尾扩展名、
-  详情弹框滑动修复、定时关闭），合并后 200 例单测仍全过；源分支保留未删。
+  详情弹框滑动修复、定时关闭）；随后的 0.2.19（恢复内容区下拉）与合并记录本身直接提交在 `main`，
+  最后把功能分支再 fast-forward 到 `main`，两边同为 `4f49870`；源分支保留未删。
 - 分支合并：2026-11-25 17:26 `feat/detail-sheet` 以 **fast-forward** 并入 `main`
   （`c6ab802..c5e4b9d`，0.1.67~0.1.76 共 14 笔一次性进主干），合并后 169 例单测仍全过，
   `origin/main` 与本地一致；源分支保留未删。
