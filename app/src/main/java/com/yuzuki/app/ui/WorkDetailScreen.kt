@@ -77,6 +77,8 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -116,6 +118,16 @@ private val CoverShape = RoundedCornerShape(10.dp)
 /** 全屏看图解码长边：卡片用 720，查看器提到 1440，比原图清晰又不会 OOM。 */
 private const val VIEWER_TARGET_PX = 1440
 
+/**
+ * 文件行内「类型图标中心的窗口坐标」持有者。
+ *
+ * 布局每帧都可能重排（列表滚动），所以不能写成 Compose State（会逐帧触发反向重组）；
+ * 这里只在点击那一瞬读一次，普通可变字段足够。
+ */
+private class IconAnchor {
+    var center: Offset = Offset.Zero
+}
+
 private fun MediaFile.depth(): Int = (relPath.split('/').size - 1).coerceAtLeast(0)
 
 /** FileList.formatSize：B / KB / MB / GB（大图查看器也会用到，图片可能上百 MB）。 */
@@ -147,12 +159,6 @@ fun WorkDetailScreen(
     listState: LazyListState,
     onOpenWork: (String) -> Unit,
     onOpenLibrary: () -> Unit,
-    /**
-     * 点文件播放后进全屏播放器。详情是盖在 Pager 之上的覆盖层，
-     * 只调 PlaybackController.setFullscreen(true) 会被覆盖层挡住（看起来没反应），
-     * 所以由 RootScreen 负责「收起覆盖层 + 把 Pager 落到播放器页」。
-     */
-    onOpenPlayer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -277,9 +283,12 @@ fun WorkDetailScreen(
                         viewerFiles = list
                         viewerIndex = list.indexOfFirst { it.id == file.id }.coerceAtLeast(0)
                     },
-                    onOpenFile = { file ->
-                        PlaybackController.play(rj, file, work, queue)
-                        onOpenPlayer()
+                    onPlayFile = { file, iconCenter ->
+                        // 不再立刻跳播放器页：小图标先落到导航栏的播放器图标里消失，
+                        // 落地那一刻（PlayFlyLayer 的回调里）才真正开播。
+                        PlayFly.launch(iconCenter, kindIcon(file.kind)) {
+                            PlaybackController.play(rj, file, work, queue)
+                        }
                     },
                 )
             }
@@ -490,7 +499,8 @@ private fun FileListBlock(
     accent: Color,
     onToggleDir: (String) -> Unit,
     onOpenImage: (MediaFile) -> Unit,
-    onOpenFile: (MediaFile) -> Unit,
+    /** 点可播放文件：带上左侧类型图标的窗口中心，供「飞进播放器图标」动画取起点。 */
+    onPlayFile: (MediaFile, Offset) -> Unit,
 ) {
     // web isVisible：只有当所有祖先目录都展开时这一行才可见
     val visible = files.filter { file ->
@@ -532,13 +542,13 @@ private fun FileListBlock(
                 showTip = tipPath == file.relPath,
                 onLongPress = { tipPath = file.relPath },
                 onDismissTip = { if (tipPath == file.relPath) tipPath = null },
-                onOpen = {
+                onOpen = { iconCenter ->
                     // 打开 / 展开目录时顺手收起气泡，避免它悬在刚变动的列表上
                     tipPath = null
                     when {
                         file.isDir -> onToggleDir(file.relPath)
                         file.kind == "image" -> onOpenImage(file)
-                        file.playable -> onOpenFile(file)
+                        file.playable -> onPlayFile(file, iconCenter)
                     }
                 },
             )
@@ -557,16 +567,20 @@ private fun FileRow(
     showTip: Boolean,
     onLongPress: () -> Unit,
     onDismissTip: () -> Unit,
-    onOpen: () -> Unit,
+    /** 点击时把左侧类型图标中心的窗口坐标带出去（飞行动画的起点）。 */
+    onOpen: (Offset) -> Unit,
 ) {
     // .file-item: gap 12 / padding 10 14 10 12+20*depth / 15px / 底边 1px
     // 图片行不再响应「图片专用」的长按菜单（2026-11-25 移除）；
     // 2026-11-30 起长按统一只做一件事：在行上方浮出完整文件名（关闭跑马灯后的替代方案）。
+    // 图标中心由布局写、点击读，用**普通持有者**而不是 State：列表每滚一帧都会重排，
+    // 写成 State 会把整屏行反向重组一遍。
+    val anchor = remember { IconAnchor() }
     Box {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .combinedClickable(onClick = onOpen, onLongClick = onLongPress)
+                .combinedClickable(onClick = { onOpen(anchor.center) }, onLongClick = onLongPress)
                 .background(if (playing) accent.copy(alpha = 0.2f) else Color.Transparent)
                 .padding(
                     start = (12 + file.depth() * 20).dp,
@@ -577,7 +591,12 @@ private fun FileRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(modifier = Modifier.width(22.dp), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .width(22.dp)
+                    .onGloballyPositioned { anchor.center = it.boundsInWindow().center },
+                contentAlignment = Alignment.Center,
+            ) {
                 if (file.isDir) {
                     ChevronRightIcon(
                         tint = WebColors.Muted,

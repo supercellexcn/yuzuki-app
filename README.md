@@ -33,6 +33,7 @@ ui/          单 Activity + AppNav 返回栈 + RootScreen（Column：内容 weig
              FavableTag（详情 / 收藏共用的标签 + 内嵌收藏加减号）
              LibraryListViewModel（库页数据 / 分页 / 滚动快照；两个 Lazy 滚动 state 由 RootScreen 持有）
              FeedPull（信息流顶部下拉手势 + 纯判定）
+             PlayFly（详情点音频：图标飞进播放器 Tab 的请求信箱 + 飞行落地层 + 纯轨迹数学）
              SheetPanel / SheetDrag（底部弹出层统一实现：压暗 + 滑入滑出 + 白条 + 下拉关闭 + 纯判定）
 ui/theme/    Material 3 配色 + Surface 组件封装（Glass* 为兼容层）· GlassSpec 纯函数 · 圆角 / 动画令牌
              SheetTokens（弹出层圆角 / 白条 / 时长 / 压暗 / 门槛的唯一来源）
@@ -585,6 +586,36 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   `adb-AVRK023C30015425-UDD0pW._adb-tls-connect._tcp`（`dumpsys` 核对 `1096` / `0.2.17`），
   未启动、测试由用户自测。
 
+**播放器图标绕中轴自转 + 文件图标飞进播放器（2026-11-30，0.2.20）**
+
+- **导航栏播放器图标自转**（`ui/BottomTabs.kt` + `ui/RootScreen.kt`）：
+  `MainNavigationBar` 新增 `playing` 参数（`playState.current != null && playState.playing`，
+  **暂停即停**）。为 true 时该 Tab 的图标套 `graphicsLayer { rotationY = angle }`，
+  `0 → 360°`、`4000ms` 一圈、`LinearEasing` + `RepeatMode.Restart`。
+  - 是 **`rotationY`（绕竖直中轴）**，不是 `rotationZ`：图标像硬币立着转，转到侧边成一条线再转回来，
+    刻意不是平面内顺时针 / 逆时针。
+  - `cameraDistance = 12f * density`（比默认 8 稍远），23dp 的小图标在侧边不会被透视拉糊。
+  - `rememberInfiniteTransition` **只在需要的分支里创建**：没有播放任务时不会一直有帧回调。
+- **详情页点音频改成「图标飞过去」**（`ui/PlayFly.kt` 新增，`WorkDetailScreen` / `RootScreen` 接入）：
+  - 点可播放文件**不再跳播放器页**：左侧类型图标（`FileRow` 的 22dp 图标位，`onGloballyPositioned`
+    取 `boundsInWindow().center`）飞向底部「播放器」Tab 图标中心，落点淡出后才真正 `play()`。
+  - 飞行层 `PlayFlyLayer` 挂在 `RootScreen` 最外层 Box 的**最后一个孩子**：详情弹框、底部导航、
+    Toast 都在它下面，幽灵不会被弹框裁在中间。整层无 pointerInput，触摸穿透。
+  - 坐标全用**窗口坐标**，由飞行层自己的 `positionInWindow()` 换算到本地；量到之前不画，
+    避免真机第一帧先偏一下再跳回来。
+  - 轨迹 `PlayFlyMath`（纯 JVM 可测）：560ms，`y` 走 `t^1.5`（加速下落），`x` 走 smoothstep
+    （两端速度 0，最后稳稳滑进图标）；尺寸 22dp → 11dp；`t > 0.72` 起线性淡出，落到 1.0 刚好透明。
+  - 互斥：`flying` / `pending` 两个标记挡住连点；`LaunchedEffect` 用 `try/finally` 交还标记
+    （Activity 重建把动画取消时也不会把 `flying` 永久卡在 true），被取消时仍然照发播放指令。
+  - 拿不到落点（导航栏不在场）时退化成「立刻播放」，不画幽灵。
+  - 顺带删除：`WorkDetailScreen` / `WorkDetailOverlay` 的 `onOpenPlayer` 参数、
+    `RootScreen.openPlayerFromOverlay()`。`PlayerNav.shouldCloseOverlay` 一并失去调用方（纯函数与用例保留）。
+- 回归：新增 `PlayFlyMathTest` 6 例（两端精确、单调、纵向前段落后于线性 / 横向 S 曲线、
+  尺寸单调缩小、淡出边界、NaN 夹取），`:app:testDebugUnitTest` **207 例全过**。
+- Release `0.2.20`：`yuzuki-0.2.20-1130-2123.apk` + `yuzuki-latest.apk`，
+  sha256 `96e8fd9c…37aa`（10 719 734 字节，`versionCode=1099`），
+  已 `adb install -r` 并 `dumpsys` 核对 `1099` / `0.2.20`，未启动、测试由用户自测。
+
 
 
 ## 分阶段状态
@@ -762,6 +793,9 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   「置全屏 → 收起覆盖层（`nav.replace(Route.Library)`，与底部播放器 Tab 同语义）→ 翻到播放器页」；
   「nav 变化 → Pager 归位」的 effect 加全屏守卫（`PlayerNav.shouldSyncPager`），否则「播放页点 (i) 进详情
   再点文件」会被 nav 同步又拽回库页。返回语义：离开播放器回到**库页**（不回详情），与点 Tab 一致。
+  （**2026-11-30 / 0.2.20 起撤销**：详情点文件不再跳播放器页，改为图标飞进播放器 Tab 后才开播、
+  详情框保持打开 —— 见「UI 统一」的 0.2.20 条。`WorkDetailScreen(onOpenPlayer)` 与
+  `RootScreen.openPlayerFromOverlay()` 已删除。）
 - **播放器信息区补当前文件名**：标题下方一行 `item.file.filename`（12sp / Muted / 单行省略），
   队列换曲与冷启动恢复都能一眼看出在放哪个文件（文件名在 `PlaybackSnapshot` 里本来就有落盘）。
 - `assembleRelease` 通过；`testDebugUnitTest` **80 例全过、0 失败 0 错误**（新增 `PlayerNav` 2 例：

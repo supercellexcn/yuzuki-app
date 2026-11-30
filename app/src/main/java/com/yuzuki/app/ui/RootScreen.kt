@@ -139,16 +139,6 @@ fun RootScreen(
         scope.launch { pagerState.animateScrollToPage(pageOf(MainTab.Library)) }
     }
 
-    /**
-     * 从覆盖层（详情）点文件播放：详情盖在 Pager 之上，只置全屏标志的话播放器页看不见，
-     * 所以先把覆盖层收起（与底部「播放器」Tab 的做法一致），再把 Pager 落到播放器页。
-     */
-    fun openPlayerFromOverlay() {
-        PlaybackController.setFullscreen(true)
-        if (PlayerNav.shouldCloseOverlay(nav.current is Route.Library)) nav.replace(Route.Library)
-        scope.launch { pagerState.animateScrollToPage(pageOf(MainTab.Player)) }
-    }
-
     fun animateDrawer(target: Float) {
         scope.launch {
             animate(drawerFraction, target, animationSpec = tween(200)) { v, _ -> drawerFraction = v }
@@ -357,7 +347,6 @@ fun RootScreen(
                             onDismiss = { nav.backOrHome() },
                             onOpenWork = { nav.go(Route.Work(it)) },
                             onOpenLibrary = { nav.replace(Route.Library) },
-                            onOpenPlayer = ::openPlayerFromOverlay,
                         )
                     } else {
                         // 设置 / 改密仍是整页覆盖层，必须自带不透明页面底色：
@@ -393,6 +382,8 @@ fun RootScreen(
                 MainNavigationBar(
                     order = tabs,
                     selected = tabOf(pagerState.currentPage),
+                    // 有曲目在播时播放器图标绕中轴自转（暂停即停）
+                    playing = playState.current != null && playState.playing,
                     onSelect = { tab ->
                         when (tab) {
                             MainTab.Library -> {
@@ -461,5 +452,10 @@ fun RootScreen(
 
         // App 内轻提示（收藏 / 随机 / 循环切换），挂在最顶层，抽屉之上也能看到
         AppToastHost()
+
+        // 详情页点音频后「小图标飞进播放器图标」的落地层：必须压在所有内容之上
+        // （详情弹框、底部导航、Toast），否则幽灵会被弹框裁在中间飞不到底。
+        // 整层没有触摸处理，不拦点击。
+        PlayFlyLayer()
     }
 }

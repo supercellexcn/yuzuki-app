@@ -83,7 +83,6 @@ fun WorkDetailOverlay(
     onDismiss: () -> Unit,
     onOpenWork: (String) -> Unit,
     onOpenLibrary: () -> Unit,
-    onOpenPlayer: () -> Unit,
 ) {
     // 列表状态放在弹框外面：下滑关闭要读「是否已在顶部」，内容重组时也不能丢滚动位置
     val listState = rememberLazyListState()
@@ -108,7 +107,6 @@ fun WorkDetailOverlay(
                 listState = listState,
                 onOpenWork = onOpenWork,
                 onOpenLibrary = onOpenLibrary,
-                onOpenPlayer = onOpenPlayer,
                 modifier = Modifier.fillMaxSize(),
             )
         }
