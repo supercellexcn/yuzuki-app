@@ -197,10 +197,12 @@ fun SheetPanel(
                         .align(Alignment.BottomCenter)
                         .pointerInput(panelHeightPx) {
                             awaitEachGesture {
-                                // 已经在收回（框滑向屏幕外）：整轮手势放行，一个像素都不消费。
-                                // 否则这层会替已经看不见的框吃掉滑动，而且 requestClose 因 closing 早退，
-                                // 表现为「点也点不动、滑也滑不动」。
-                                if (closing) return@awaitEachGesture
+                                // ⚠️ 这里**不能**写 `if (closing) return@awaitEachGesture`：
+                                // awaitEachGesture 的循环是「执行 block → awaitAllPointersUp() → 下一轮」，
+                                // block 立刻返回且当时没有手指按下时，awaitAllPointersUp() 会立即返回，
+                                // 于是外层 while 空转把主线程占满（实测 100% CPU）→ 关闭动画的协程
+                                // 永远排不上 → dismissNow() 不执行 → closing 永远为 true → 永久卡死并 ANR。
+                                // 正确做法：老老实实 awaitFirstDown 挂起，把 closing 的约束放在下面消费事件处。
                                 val down = awaitFirstDown(
                                     requireUnconsumed = false,
                                     pass = PointerEventPass.Initial,
@@ -250,8 +252,10 @@ fun SheetPanel(
                                             run.anchorAt(y)
                                         } else {
                                             // 明确往下拉才替列表吃掉这几帧，免得列表先 overscroll 拉一下；
-                                            // 向上 / 横向一律放行，列表照常滚、相关推荐照常横滑
-                                            if ((fromZone || atTopNow()) &&
+                                            // 向上 / 横向一律放行，列表照常滚、相关推荐照常横滑。
+                                            // closing 时（框已滑出、只等父层移除）一个像素都不消费：
+                                            // 否则这层会替看不见的框吃掉滑动，表现为「滑动没反应」。
+                                            if (!closing && (fromZone || atTopNow()) &&
                                                 SheetDrag.pullFrame(dy, dx)
                                             ) {
                                                 change.consume()
