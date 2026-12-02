@@ -630,6 +630,11 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
 - Release `0.2.23`：`yuzuki-0.2.23-1202-1912.apk` + `yuzuki-latest.apk`，
   10 719 734 字节，sha256 `bbd804cc…7395d4`，`versionCode=1102`；
   分支 `feat/favorites-floating-tabs`，未装设备、测试由用户自测。
+- 2026-12-02 追加（**0.2.24**）：顶部条按用户要求**铺回不透明黑底**（`Color.Black`，同底部导航），
+  滚动内容不再透到标题与胶囊之间；**播放历史头部同样处理** —— 从 `LazyColumn` /
+  瀑布流的 `item(key="head")` 移出为 `HistoryHeaderBar`，固定在顶部，`onSizeChanged` 回传高度
+  （兜底 `HISTORY_HEADER_H = 56`），列表 / 网格 `contentPadding.top` 跟着走。
+  Release `yuzuki-0.2.24-1202-1922.apk`（`versionCode=1103`），已 `adb install -r` 装机，测试由用户自测。
 
 
 
