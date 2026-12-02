@@ -116,6 +116,8 @@ private fun RowScope.MainTabItem(
                     playing = playing,
                     progress = progress,
                     tint = tint,
+                    // Canvas 必须显式给尺寸：不给的话在 Box 里会被量成 0×0，整格空白
+                    modifier = Modifier.size(IconSlot),
                 )
             } else {
                 TabBarIcon(

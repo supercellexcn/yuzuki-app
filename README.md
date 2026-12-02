@@ -1552,6 +1552,15 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
 - Release `0.2.27`：`yuzuki-0.2.27-1202-1950.apk` + `yuzuki-latest.apk`，
   sha256 `1eea8f61…`（10 736 118 字节，`versionCode=1106`），已发布共享；
   构建时无已授权设备，未装机、测试由用户自测。
+- **0.2.27 有 bug（已修）**：`PlayerTabProgressIcon` 的 `Canvas` 没传 `Modifier.size(...)`，
+  在 26dp 的 `Box` 里被量成 **0×0**，播放器 Tab 整格空白（用户截图反馈「一片黑」）。
+  修法：调用处显式 `modifier = Modifier.size(IconSlot)`。
+  **教训：本项目所有自绘图标都是由调用方传尺寸的 `Canvas(modifier)`，新图标在 `Box` 里居中时
+  必须给 `size` 或 `fillMaxSize`，否则不报错、不崩溃，只是什么都不画。**
+- Release `0.2.28`：`yuzuki-0.2.28-1202-1954.apk` + `yuzuki-latest.apk`
+  （`versionCode=1107`），已 `install -r` 到 `192.168.5.12:40911`，`dumpsys` 核对 `0.2.28` / `1107`。
+  截图确认：圆环底灰 `#33333C` + 已播放紫段（12 点顺时针，1:48/4:41 ≈ 38%）、圆内三角与
+  `state.playing` 一致；未做点击 / 滑动等交互测试（真机由用户自测）。
 
 ## 已知限制
 
