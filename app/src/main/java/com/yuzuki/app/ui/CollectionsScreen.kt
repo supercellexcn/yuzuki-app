@@ -71,7 +71,8 @@ import java.time.ZoneId
  * - 四个切换胶囊：选中 = 主题色底 + onPrimary 文字，未选中 = 控件底 + 描边，
  *   解决旧版「看不出当前在哪个 Tab」。
  * - 标题 + 胶囊条**悬浮在内容之上**（2026-12-02 用户要求，与库页顶部条件条同一套做法）：
- *   整条铺不透明黑底（同底部导航），内容层按实测高度留位，滚动时卡片从黑条下方掠过。
+ *   只有「我的收藏」标题行铺不透明黑底，切换胶囊行保持透明；
+ *   内容层按实测高度留位，滚动时卡片从胶囊底下穿过。
  * - 作品：**完全跟随库页当前的展示逻辑**（2026-11-25 用户要求）：库页是列表就一行一个 `WorkRow`，
  *   是详情就两列 `WorkCard`，是封面模式就只显示封面（同一套列数 / 间距 / 统一封面高度算法）。
  * - 标签 / 社团 / 声优：与详情页同一套 `FavableTag` 胶囊，点主体按条件筛选，点右端取消收藏；
@@ -269,8 +270,8 @@ fun FavoritesScreen(
             }
         }
 
-        // 顶部切换条：黑色底条浮在内容上方，不随列表滚动；
-        // 高度回传给内容层留位，滚动时卡片从黑条下方掠过。
+        // 顶部切换条：标题行黑底、胶囊行透明，整体不随列表滚动；
+        // 高度回传给内容层留位，滚动时卡片从胶囊底下穿过。
         FavoritesHeader(
             tab = tab,
             onSelect = { tab = it },
@@ -297,21 +298,33 @@ private fun FavoritesHeader(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            // 2026-12-02 用户要求：悬浮条铺不透明黑底（与底部导航同色），
-            // 滚动时卡片从黑条下方掠过、不再透到标题和胶囊之间。
-            .background(Color.Black)
-            // onSizeChanged 在 padding 之前：量到的是含内距的整块高度，内容层留位才不会差一截
-            .onSizeChanged { onHeightChange(it.height) }
-            .padding(
+            // 高度量整块（黑底标题行 + 透明胶囊行），内容层按它留位
+            .onSizeChanged { onHeightChange(it.height) },
+    ) {
+        // 黑底只铺「我的收藏」这一行（2026-12-02 用户确认）：
+        // 标题行不透明，下面的切换胶囊仍然透空、浮在卡片之上
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.Black)
+                .padding(
+                    start = GridMath.PAD_H.dp,
+                    end = GridMath.PAD_H.dp,
+                    top = 14.dp,
+                    bottom = 6.dp,
+                ),
+        ) {
+            Text("我的收藏", fontSize = 22.5.sp, fontWeight = FontWeight.Bold, color = WebColors.Text)
+        }
+        Row(
+            modifier = Modifier.padding(
                 start = GridMath.PAD_H.dp,
                 end = GridMath.PAD_H.dp,
-                top = 14.dp,
+                top = 10.dp,
                 bottom = 8.dp,
             ),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text("我的收藏", fontSize = 22.5.sp, fontWeight = FontWeight.Bold, color = WebColors.Text)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             listOf("作品", "标签", "社团", "声优").forEachIndexed { index, label ->
                 FavTabPill(
                     label = label,
