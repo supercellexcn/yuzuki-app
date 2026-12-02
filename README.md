@@ -1549,6 +1549,9 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
 - 点击行为不变：点该 Tab 仍是切到播放器页，圆只负责显示状态与进度。
 - 验证：`:app:assembleDebug` 通过，`:app:testDebugUnitTest` **210 例全过、0 失败**；
   纯 UI 改动无新增用例，未做界面测试（真机由用户自测）。
+- Release `0.2.27`：`yuzuki-0.2.27-1202-1950.apk` + `yuzuki-latest.apk`，
+  sha256 `1eea8f61…`（10 736 118 字节，`versionCode=1106`），已发布共享；
+  构建时无已授权设备，未装机、测试由用户自测。
 
 ## 已知限制
 
