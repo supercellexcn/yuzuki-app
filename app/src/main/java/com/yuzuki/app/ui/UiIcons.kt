@@ -850,3 +850,69 @@ fun ViewImageIcon(tint: Color, modifier: Modifier = Modifier) {
         )
     }
 }
+
+/**
+ * 底部「播放器」Tab 图标（2026-12-02 取代原来的「圆环 + 八分音符 + 绕中轴自转」）：
+ * 圈是一段已播放 + 一段未播放拼成的进度环，环心再放播放控件。
+ *
+ * - 环：底环 [trackColor] 走满 360°，已播放段 [playedColor] 从 12 点顺时针扫过 `360° × progress`。
+ *   进度 ≈ 0 时不画已播放段 —— 圆头端点单独落在 12 点会看起来像一个多余的圆点。
+ * - 环心：播放中画实心三角，暂停画两条圆角竖线（按用户指定的对应关系）。
+ *   三角按**重心**落在圆心，而不是外接矩形居中，否则视觉上会偏右。
+ * - 尺寸：图形按 24 单位视口绘制，环直径 19.4 单位（26dp 的图标位里约 21dp），
+ *   比旧图标的 16dp 环再大一圈，与「库 / 历史」两个 Tab 的图标同高。
+ */
+@Composable
+fun PlayerTabProgressIcon(
+    playing: Boolean,
+    progress: Float,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    playedColor: Color = Color(0xFFA888F8),
+    trackColor: Color = Color(0xFF33333C),
+) {
+    Canvas(modifier) {
+        val u = size.minDimension / VIEW
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val r = 9.7f * u
+        val stroke = 2f * u
+
+        // 未播放段：整圈底环（已播放段盖在上面，所以不用先画底色再挖洞）
+        drawCircle(trackColor, radius = r, center = center, style = Stroke(stroke))
+
+        val p = progress.coerceIn(0f, 1f)
+        if (p > 0.002f) {
+            drawArc(
+                color = playedColor,
+                startAngle = -90f,
+                sweepAngle = 360f * p,
+                useCenter = false,
+                topLeft = Offset(center.x - r, center.y - r),
+                size = Size(2 * r, 2 * r),
+                style = Stroke(stroke, cap = StrokeCap.Round),
+            )
+        }
+
+        if (playing) {
+            // 实心三角：高 10 单位、宽 8.2 单位；外接框中心略偏右 0.2，
+            // 右指三角的视觉重心偏左，正中放反而显得往左倒
+            val path = Path().apply {
+                moveTo(8.1f * u, 7f * u)
+                lineTo(16.3f * u, 12f * u)
+                lineTo(8.1f * u, 17f * u)
+                close()
+            }
+            drawPath(path, tint)
+        } else {
+            // 两条圆角竖线：宽 2.8、高 10、间距 2.4，整体宽 8 并居中
+            listOf(8f, 13.2f).forEach { left ->
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(left * u, 7f * u),
+                    size = Size(2.8f * u, 10f * u),
+                    cornerRadius = CornerRadius(1.2f * u),
+                )
+            }
+        }
+    }
+}

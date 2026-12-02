@@ -385,8 +385,14 @@ fun RootScreen(
                 MainNavigationBar(
                     order = tabs,
                     selected = tabOf(pagerState.currentPage),
-                    // 有曲目在播时播放器图标绕中轴自转（暂停即停）
+                    // 圆内的三角 / 竖线：有曲目且在播 = 三角，其余（无曲目 / 暂停）= 竖线
                     playing = playState.current != null && playState.playing,
+                    // 圆环已播放段：时长无效（0 / 负数）一律按 0 处理，不画已播放段
+                    progress = if (playState.durationMs > 0L) {
+                        (playState.positionMs.toFloat() / playState.durationMs).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    },
                     onSelect = { tab ->
                         when (tab) {
                             MainTab.Library -> {

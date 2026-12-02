@@ -1532,6 +1532,24 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   （`c6ab802..c5e4b9d`，0.1.67~0.1.76 共 14 笔一次性进主干），合并后 169 例单测仍全过，
   `origin/main` 与本地一致；源分支保留未删。
 
+**播放器 Tab 图标改为「进度环 + 播放控件」（2026-12-02，0.2.27）**
+
+- **去掉自转**：`ui/BottomTabs.kt` 里 `rememberInfiniteTransition` / `rotationY` / `PLAYER_SPIN_MS`
+  整段删除，播放中不再有任何循环动画（0.2.20 加的自转按用户要求撤销，飞入落点逻辑不变）。
+- **新图标 `PlayerTabProgressIcon`**（`ui/UiIcons.kt`，仍是 Canvas 自绘，没加依赖）：
+  - 图标位 23dp → **26dp**，圆环直径约 16dp → **21dp**；其余三个 Tab 仍按 23dp 绘制后居中，
+    所以四个图标同高、文字基线不变。
+  - **环 = 两段颜色拼接**：底环（未播放）`#33333C` 走满 360°，已播放段 `#A888F8`
+    从 12 点顺时针 `360° × progress`，线宽 2 单位、圆头端点；
+    `progress < 0.002` 时不画已播放段 —— 圆头端点单独落在 12 点会看起来像一个多余的圆点。
+  - **环心 = 播放控件**：`playing` 为真画实心三角（高 10 / 宽 8.2 单位，外接框右移 0.2 补偿视觉重心），
+    为假画两条 `2.8 × 10` 的圆角竖线。圆内图形跟随 Tab 文字色（选中紫 / 未选中灰），环色固定。
+  - `MainNavigationBar` 新增 `progress: Float`，`RootScreen` 用 `playState.positionMs / durationMs`
+    计算（时长无效按 0），`playing` 语义不变（`current != null && playing`）。
+- 点击行为不变：点该 Tab 仍是切到播放器页，圆只负责显示状态与进度。
+- 验证：`:app:assembleDebug` 通过，`:app:testDebugUnitTest` **210 例全过、0 失败**；
+  纯 UI 改动无新增用例，未做界面测试（真机由用户自测）。
+
 ## 已知限制
 
 - 仅家中 WiFi 可用；离开 WiFi 只能看离线缓存内容；明文 HTTP 的 token 在局域网可被嗅探。

@@ -1,11 +1,5 @@
 package com.yuzuki.app.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,13 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +30,10 @@ import com.yuzuki.app.data.TabOrderPrefs
  * 视觉稿底部导航（图2）：纯黑底 + 顶部分割线，选中项整组变紫，无胶囊底。
  * 图标的形状按视觉稿自绘（滑块 / 五角星 / 圆靶 / 时钟回退），不再是 Home / PlayArrow / List。
  *
+ * 播放器 Tab 的图标是一个「进度环 + 播放控件」圆（`PlayerTabProgressIcon`）：
+ * 圆环两段颜色表示已播放 / 未播放，环心按播放状态显示三角 / 竖线。
+ * 2026-12-02 起**不再有任何循环动画**（原为播放时绕竖直中轴自转，已按用户要求去掉）。
+ *
  * 板块顺序由设置页决定（`TabOrderPrefs`，默认 库 / 收藏 / 播放器 / 历史），
  * 导航按传入的 [order] 渲染，并且与 Pager 共用同一份索引 —— 换序后 Tab 与面板不会错位。
  */
@@ -48,15 +44,18 @@ private val TabBarDivider = Color(0xFF1C1C22)
 private val TabSelected = Color(0xFFA888F8)
 private val TabUnselected = Color(0xFF8E8E9A)
 
-/** 播放器图标绕中轴转一圈的时长。够慢，才不会抢注意力。 */
-private const val PLAYER_SPIN_MS = 4000
+/** 图标位统一 26dp：播放器圆的直径比旧图标大一圈，其余图标仍按 23dp 绘制后居中。 */
+private val IconSlot = 26.dp
+private val PlainIcon = 23.dp
 
 @Composable
 fun MainNavigationBar(
     order: List<MainTab>,
     selected: MainTab,
-    /** 有正在播放的曲目：播放器图标绕中轴缓慢自转（暂停即停）。 */
+    /** 有正在播放的曲目：圆内显示三角；暂停时显示两条竖线。 */
     playing: Boolean,
+    /** 当前曲目进度 0..1，画成播放器 Tab 图标圆环上的已播放段。 */
+    progress: Float,
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -76,7 +75,7 @@ fun MainNavigationBar(
                 .background(TabBarBackground),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            tabs.forEach { tab -> MainTabItem(tab, selected, playing, onSelect) }
+            tabs.forEach { tab -> MainTabItem(tab, selected, playing, progress, onSelect) }
         }
     }
 }
@@ -86,6 +85,7 @@ private fun RowScope.MainTabItem(
     tab: MainTab,
     selected: MainTab,
     playing: Boolean,
+    progress: Float,
     onSelect: (MainTab) -> Unit,
 ) {
     val active = selected == tab
@@ -106,35 +106,25 @@ private fun RowScope.MainTabItem(
         // 播放器 Tab 的图标中心要当「文件图标飞入」的落点，每次布局写回一次。
         // 不是 Compose 状态（见 PlayFly.target 的注释），只值一次读。
         val anchor = Modifier
-            .size(23.dp)
+            .size(IconSlot)
             .onGloballyPositioned { coords ->
                 if (tab == MainTab.Player) PlayFly.target = coords.boundsInWindow().center
             }
-        if (tab == MainTab.Player && playing) {
-            // 绕**竖直中轴**转（rotationY），不是平面内顺时针 / 逆时针（rotationZ）：
-            // 图标会像硬币立着转，转到侧边时变成一条细线，再转回来。
-            // cameraDistance 比默认的 8 稍大，透视没那么夸张，小图标不会在边缘被拉糊。
-            val transition = rememberInfiniteTransition(label = "playerSpin")
-            val angle by transition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = PLAYER_SPIN_MS, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-                label = "playerSpinAngle",
-            )
-            TabBarIcon(
-                tab = tab,
-                tint = tint,
-                active = active,
-                modifier = anchor.graphicsLayer {
-                    rotationY = angle
-                    cameraDistance = 12f * density
-                },
-            )
-        } else {
-            TabBarIcon(tab = tab, tint = tint, active = active, modifier = anchor)
+        Box(modifier = anchor, contentAlignment = Alignment.Center) {
+            if (tab == MainTab.Player) {
+                PlayerTabProgressIcon(
+                    playing = playing,
+                    progress = progress,
+                    tint = tint,
+                )
+            } else {
+                TabBarIcon(
+                    tab = tab,
+                    tint = tint,
+                    active = active,
+                    modifier = Modifier.size(PlainIcon),
+                )
+            }
         }
         Text(
             text = tab.label,
