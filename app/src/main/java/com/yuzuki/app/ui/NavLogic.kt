@@ -22,6 +22,21 @@ class NavStack<T>(initial: T) {
         current = route
     }
 
+    /**
+     * 原地换页：只换当前页，**不动返回栈**。
+     *
+     * 详情弹框里点「相关推荐」走这条：视觉上是同一个框换了作品，返回 / 点空白仍然回到
+     * 「进入详情之前」那一页，而不是退回上一个作品。
+     *
+     * 这里**不能**用 [go]：那会往栈里堆一层作品，关闭时只弹一层 → current 退回上一个作品，
+     * 覆盖层仍在组合树里（[com.yuzuki.app.ui.SheetPanel] 的 closing 已是 true、框已滑出屏幕），
+     * 表现为「框都消失了，但点不动也滑不动，要按一次返回才恢复」。
+     */
+    fun swap(route: T) {
+        if (current == route) return
+        current = route
+    }
+
     fun back(): Boolean {
         val previous = stack.removeLastOrNull() ?: return false
         current = previous

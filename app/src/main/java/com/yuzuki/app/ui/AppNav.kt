@@ -31,6 +31,12 @@ class AppNav {
         current = stack.current
     }
 
+    /** 原地换页（详情里点相关推荐）：不动返回栈，关闭后直接回到进入详情前那一页。 */
+    fun swap(route: Route) {
+        stack.swap(route)
+        current = stack.current
+    }
+
     fun back(): Boolean {
         val moved = stack.back()
         if (moved) current = stack.current

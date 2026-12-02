@@ -345,7 +345,10 @@ fun RootScreen(
                         WorkDetailOverlay(
                             rj = overlayRoute.rj,
                             onDismiss = { nav.backOrHome() },
-                            onOpenWork = { nav.go(Route.Work(it)) },
+                            // 框里点「相关推荐」= 当前这个框换作品，不叠第二层：
+                            // 用 go() 压栈的话，关闭只弹一层，覆盖层会停在「已关掉」状态
+                            // （closing=true、框滑出屏幕）继续吃掉所有触摸，见 NavStack.swap 注释。
+                            onOpenWork = { nav.swap(Route.Work(it)) },
                             onOpenLibrary = { nav.replace(Route.Library) },
                         )
                     } else {

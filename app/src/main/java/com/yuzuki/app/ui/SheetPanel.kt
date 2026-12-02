@@ -168,7 +168,9 @@ fun SheetPanel(
         if (handleBack) BackHandler(enabled = !closing) { requestClose() }
 
         Box(Modifier.fillMaxSize()) {
-            // 压暗层：点框外空白也走同一条收回动画，而不是瞬间消失
+            // 压暗层：点框外空白也走同一条收回动画，而不是瞬间消失。
+            // closing 之后这一层必须彻底放手：框已经滑出屏幕，若它还在拦点击，
+            // 用户会碰到「看不见的框吃掉所有触摸、点哪都没反应」（requestClose 里 closing 会早退）。
             Box(
                 Modifier
                     .fillMaxSize()
@@ -176,6 +178,7 @@ fun SheetPanel(
                     .clickable(
                         interactionSource = scrimInteraction,
                         indication = null,
+                        enabled = !closing,
                         onClick = { requestClose() },
                     ),
             )
@@ -194,6 +197,10 @@ fun SheetPanel(
                         .align(Alignment.BottomCenter)
                         .pointerInput(panelHeightPx) {
                             awaitEachGesture {
+                                // 已经在收回（框滑向屏幕外）：整轮手势放行，一个像素都不消费。
+                                // 否则这层会替已经看不见的框吃掉滑动，而且 requestClose 因 closing 早退，
+                                // 表现为「点也点不动、滑也滑不动」。
+                                if (closing) return@awaitEachGesture
                                 val down = awaitFirstDown(
                                     requireUnconsumed = false,
                                     pass = PointerEventPass.Initial,

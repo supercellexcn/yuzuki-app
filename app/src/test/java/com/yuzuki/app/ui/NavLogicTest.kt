@@ -48,6 +48,38 @@ class NavLogicTest {
     }
 
     @Test
+    fun `详情内换作品只换当前页不压栈`() {
+        val nav = NavStack<R>(R.Library)
+        nav.go(R.Work("RJ1"))
+        nav.swap(R.Work("RJ2"))
+        // 换作品后仍在同一个框里，返回链没变长
+        assertEquals(R.Work("RJ2"), nav.current)
+        // 一次返回就回到「进入详情之前」，不会退回上一个作品
+        // （退回去会让覆盖层停在 closing 状态继续吃掉触摸，即用户遇到的「点不动、滑不动」）
+        assertTrue(nav.backOr(R.Library))
+        assertEquals(R.Library, nav.current)
+        assertFalse(nav.back())
+    }
+
+    @Test
+    fun `详情内换作品保留来源 Tab`() {
+        val nav = NavStack<R>(R.Library)
+        nav.go(R.Favorites)
+        nav.go(R.Work("RJ1"))
+        nav.swap(R.Work("RJ2"))
+        assertTrue(nav.backOr(R.Library))
+        assertEquals(R.Favorites, nav.current)
+    }
+
+    @Test
+    fun `swap 到同一页不产生变化`() {
+        val nav = NavStack<R>(R.Library)
+        nav.swap(R.Library)
+        assertFalse(nav.canBack)
+        assertEquals(R.Library, nav.current)
+    }
+
+    @Test
     fun `主页栈空时 backOr 交还双击退出`() {
         val nav = NavStack<R>(R.Library)
         assertFalse(nav.backOr(R.Library))

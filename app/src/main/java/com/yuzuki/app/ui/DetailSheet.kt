@@ -5,8 +5,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -84,8 +85,10 @@ fun WorkDetailOverlay(
     onOpenWork: (String) -> Unit,
     onOpenLibrary: () -> Unit,
 ) {
-    // 列表状态放在弹框外面：下滑关闭要读「是否已在顶部」，内容重组时也不能丢滚动位置
-    val listState = rememberLazyListState()
+    // 列表状态放在弹框外面：下滑关闭要读「是否已在顶部」，内容重组时也不能丢滚动位置。
+    // 但**换作品**（框内点相关推荐）必须换一份新状态：同一个框原地换内容，
+    // remember 不重建的话新作品会继承上一个作品的滚动位置（打开就停在半山腰）。
+    val listState = remember(rj) { LazyListState() }
     // 压暗层由 SheetPanel 画，必须铺到状态栏后面（跟之前的静态压暗一致）；
     // 所以整层不再 statusBarsPadding，改成把状态栏高度并进框顶留白 ——
     // 框内容的位置与「整层让开状态栏」时一模一样，只是黑得更彻底。
