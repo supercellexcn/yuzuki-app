@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,7 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +70,8 @@ import java.time.ZoneId
  *
  * - 四个切换胶囊：选中 = 主题色底 + onPrimary 文字，未选中 = 控件底 + 描边，
  *   解决旧版「看不出当前在哪个 Tab」。
+ * - 标题 + 胶囊条**悬浮在内容之上**（2026-12-02 用户要求，与库页顶部条件条同一套做法）：
+ *   整块不铺任何底色、不加分割线，内容层按实测高度留位，滚动时卡片从胶囊底下穿过。
  * - 作品：**完全跟随库页当前的展示逻辑**（2026-11-25 用户要求）：库页是列表就一行一个 `WorkRow`，
  *   是详情就两列 `WorkCard`，是封面模式就只显示封面（同一套列数 / 间距 / 统一封面高度算法）。
  * - 标签 / 社团 / 声优：与详情页同一套 `FavableTag` 胶囊，点主体按条件筛选，点右端取消收藏；
@@ -124,27 +129,15 @@ fun FavoritesScreen(
     val visibleActors = if (FavoritesState.actors.isEmpty()) actors
     else actors.filter { FavoritesState.actors.contains(it) }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = GridMath.PAD_H.dp, end = GridMath.PAD_H.dp, top = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("我的收藏", fontSize = 22.5.sp, fontWeight = FontWeight.Bold, color = WebColors.Text)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("作品", "标签", "社团", "声优").forEachIndexed { index, label ->
-                    FavTabPill(
-                        label = label,
-                        active = tab == index,
-                        accent = accent,
-                        onAccent = onAccent,
-                        onClick = { tab = index },
-                    )
-                }
-            }
-        }
+    // 悬浮切换条实测高度：内容层顶部留位跟着走，滚动时卡片从胶囊底下穿过
+    var headerPx by remember { mutableIntStateOf(0) }
+    val headerPad = if (headerPx > 0) {
+        with(LocalDensity.current) { headerPx.toDp() }
+    } else {
+        FLOAT_HEADER_H.dp
+    }
 
+    Box(modifier = modifier.fillMaxSize()) {
         val fail = error
         when {
             fail != null && works.isEmpty() -> StateBox(
@@ -154,7 +147,8 @@ fun FavoritesScreen(
             )
             tab == 0 -> {
                 if (visibleWorks.isEmpty()) {
-                    FavoritesEmpty(loaded)
+                    // 空态也要让开悬浮条，否则「暂无收藏」被胶囊压住
+                    FavoritesEmpty(loaded, Modifier.padding(top = headerPad))
                 } else if (LibraryState.view == LibraryView.List) {
                     // 与库页列表模式完全一致：整片圆角容器 + 行内 1px 分隔
                     Box(
@@ -163,7 +157,10 @@ fun FavoritesScreen(
                             .padding(horizontal = GridMath.PAD_H.dp)
                             .clip(RoundedCornerShape(14.dp)),
                     ) {
-                        LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            contentPadding = PaddingValues(top = headerPad, bottom = 24.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
                             itemsIndexed(visibleWorks, key = { _, work -> work.rjCode }) { index, work ->
                                 WorkRow(
                                     work = work,
@@ -201,7 +198,7 @@ fun FavoritesScreen(
                             contentPadding = PaddingValues(
                                 start = GridMath.PAD_H.dp,
                                 end = GridMath.PAD_H.dp,
-                                top = 14.dp,
+                                top = headerPad,
                                 bottom = 24.dp,
                             ),
                             horizontalArrangement = Arrangement.spacedBy(GridMath.GAP_H.dp),
@@ -236,7 +233,7 @@ fun FavoritesScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(start = GridMath.PAD_H.dp, end = GridMath.PAD_H.dp, top = 14.dp, bottom = 24.dp),
+                        .padding(start = GridMath.PAD_H.dp, end = GridMath.PAD_H.dp, top = headerPad, bottom = 24.dp),
                 ) {
                     if (entries.isEmpty()) {
                         FavoritesEmpty(loaded)
@@ -271,13 +268,65 @@ fun FavoritesScreen(
                 }
             }
         }
+
+        // 顶部切换条：整块透明地浮在内容上方（不铺底色、无分割线），
+        // 滚动时卡片从胶囊底下穿过；高度回传给内容层留位。
+        FavoritesHeader(
+            tab = tab,
+            onSelect = { tab = it },
+            accent = accent,
+            onAccent = onAccent,
+            onHeightChange = { headerPx = it },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+    }
+}
+
+/** 悬浮切换条的单行兜底高度（标题 + 10 + 胶囊 + 上下内距），实测到位后按实测值留位。 */
+private const val FLOAT_HEADER_H = 92
+
+@Composable
+private fun FavoritesHeader(
+    tab: Int,
+    onSelect: (Int) -> Unit,
+    accent: Color,
+    onAccent: Color,
+    onHeightChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            // onSizeChanged 在 padding 之前：量到的是含内距的整块高度，内容层留位才不会差一截
+            .onSizeChanged { onHeightChange(it.height) }
+            .padding(
+                start = GridMath.PAD_H.dp,
+                end = GridMath.PAD_H.dp,
+                top = 14.dp,
+                bottom = 8.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("我的收藏", fontSize = 22.5.sp, fontWeight = FontWeight.Bold, color = WebColors.Text)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("作品", "标签", "社团", "声优").forEachIndexed { index, label ->
+                FavTabPill(
+                    label = label,
+                    active = tab == index,
+                    accent = accent,
+                    onAccent = onAccent,
+                    onClick = { onSelect(index) },
+                )
+            }
+        }
     }
 }
 
 /** 收藏页的标签条目：value + 标签 category（自定义标签配色要用）+ 收藏类型。 */
 private data class FavTagEntry(val value: String, val category: String, val type: String)
 
-/** 切换胶囊：选中整颗换主题色，未选中只有描边 —— 一眼就能看出当前 Tab。 */
+/** 切换胶囊：选中整颗换主题色，未选中只有描边 —— 一眼就能看出当前 Tab。
+ *  它现在浮在封面 / 卡片之上，所以底色必须不透明，不能再用半透明控件色。 */
 @Composable
 private fun FavTabPill(
     label: String,
@@ -288,8 +337,9 @@ private fun FavTabPill(
 ) {
     Box(
         modifier = Modifier
+            .shadow(3.dp, ShapePill)
             .clip(ShapePill)
-            .background(if (active) accent else WebColors.control(0.7f))
+            .background(if (active) accent else WebColors.control(1f))
             .border(1.dp, if (active) Color.Transparent else WebColors.Border, ShapePill)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -303,9 +353,9 @@ private fun FavTabPill(
 }
 
 @Composable
-private fun FavoritesEmpty(loaded: Boolean) {
+private fun FavoritesEmpty(loaded: Boolean, modifier: Modifier = Modifier) {
     Box(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 60.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 60.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
