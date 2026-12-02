@@ -635,6 +635,9 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   瀑布流的 `item(key="head")` 移出为 `HistoryHeaderBar`，固定在顶部，`onSizeChanged` 回传高度
   （兜底 `HISTORY_HEADER_H = 56`），列表 / 网格 `contentPadding.top` 跟着走。
   Release `yuzuki-0.2.24-1202-1922.apk`（`versionCode=1103`），已 `adb install -r` 装机，测试由用户自测。
+- 2026-12-02 再修正（**0.2.26**）：收藏页黑底**只铺「我的收藏」标题行**，作品 / 标签 / 社团 / 声优
+  的胶囊行保持透明（`FavoritesHeader` 拆成「黑底 Box 标题行 + 透明 Row 胶囊行」，高度仍整块实测回传）；
+  播放历史维持 0.2.24 的固定黑条。Release `yuzuki-0.2.26-1202-1929.apk`（`versionCode=1105`），已装机。
 
 
 
