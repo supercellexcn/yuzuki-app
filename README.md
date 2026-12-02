@@ -618,6 +618,21 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
 
 
 
+**收藏页切换条改为悬浮定顶（2026-12-02，0.2.23）**
+
+- `ui/CollectionsScreen.kt`：`FavoritesScreen` 外层由 `Column` 改为 `Box`，
+  「我的收藏」标题 + 作品 / 标签 / 社团 / 声优 四个胶囊收进 `FavoritesHeader`，
+  `align(TopCenter)` 浮在内容之上；**整块不铺底色、无分割线**（去掉原来那块顶部底）。
+- 高度用 `onSizeChanged` 回传（兜底 `FLOAT_HEADER_H = 92`），作品列表 / 网格 / 标签流
+  的顶部留位取实测值，滚动时卡片从胶囊底下穿过；列表空态也按同样高度让位。
+- 胶囊浮在封面之上，底色改**不透明**（`control(1f)`）并加 3dp 阴影，压花封面也不糊。
+- 回归：`assembleDebug` 通过，`:app:testDebugUnitTest` **210 例全过**。
+- Release `0.2.23`：`yuzuki-0.2.23-1202-1912.apk` + `yuzuki-latest.apk`，
+  10 719 734 字节，sha256 `bbd804cc…7395d4`，`versionCode=1102`；
+  分支 `feat/favorites-floating-tabs`，未装设备、测试由用户自测。
+
+
+
 ## 分阶段状态
 
 | 阶段 | 内容 | 状态 |
