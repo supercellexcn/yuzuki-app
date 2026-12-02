@@ -71,7 +71,7 @@ import java.time.ZoneId
  * - 四个切换胶囊：选中 = 主题色底 + onPrimary 文字，未选中 = 控件底 + 描边，
  *   解决旧版「看不出当前在哪个 Tab」。
  * - 标题 + 胶囊条**悬浮在内容之上**（2026-12-02 用户要求，与库页顶部条件条同一套做法）：
- *   整块不铺任何底色、不加分割线，内容层按实测高度留位，滚动时卡片从胶囊底下穿过。
+ *   整条铺不透明黑底（同底部导航），内容层按实测高度留位，滚动时卡片从黑条下方掠过。
  * - 作品：**完全跟随库页当前的展示逻辑**（2026-11-25 用户要求）：库页是列表就一行一个 `WorkRow`，
  *   是详情就两列 `WorkCard`，是封面模式就只显示封面（同一套列数 / 间距 / 统一封面高度算法）。
  * - 标签 / 社团 / 声优：与详情页同一套 `FavableTag` 胶囊，点主体按条件筛选，点右端取消收藏；
@@ -269,8 +269,8 @@ fun FavoritesScreen(
             }
         }
 
-        // 顶部切换条：整块透明地浮在内容上方（不铺底色、无分割线），
-        // 滚动时卡片从胶囊底下穿过；高度回传给内容层留位。
+        // 顶部切换条：黑色底条浮在内容上方，不随列表滚动；
+        // 高度回传给内容层留位，滚动时卡片从黑条下方掠过。
         FavoritesHeader(
             tab = tab,
             onSelect = { tab = it },
@@ -297,6 +297,9 @@ private fun FavoritesHeader(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            // 2026-12-02 用户要求：悬浮条铺不透明黑底（与底部导航同色），
+            // 滚动时卡片从黑条下方掠过、不再透到标题和胶囊之间。
+            .background(Color.Black)
             // onSizeChanged 在 padding 之前：量到的是含内距的整块高度，内容层留位才不会差一截
             .onSizeChanged { onHeightChange(it.height) }
             .padding(
@@ -459,9 +462,17 @@ fun HistoryScreen(
     val genreBg = WebColors.tagBg(appearance.tagColor, appearance.genreTagAlpha)
     val actorBg = WebColors.tagBg(appearance.actorColor, appearance.actorTagAlpha)
 
-    Column(modifier = modifier.fillMaxSize()) {
+    // 固定的头部高度（含黑底条内距）：列表 / 网格顶部按它留位
+    var headerPx by remember { mutableIntStateOf(0) }
+    val headerPad = if (headerPx > 0) {
+        with(LocalDensity.current) { headerPx.toDp() }
+    } else {
+        HISTORY_HEADER_H.dp
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
         if (cardView) {
-            BoxWithConstraints(modifier = Modifier.weight(1f)) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 // 同库页：图片模式封面统一高度，避免两列 1px 列宽差在瀑布流里一路累积
                 val coverHeight = if (LibraryState.imageMode) {
                     val density = LocalDensity.current
@@ -483,16 +494,13 @@ fun HistoryScreen(
                     contentPadding = PaddingValues(
                         start = GridMath.PAD_H.dp,
                         end = GridMath.PAD_H.dp,
-                        top = 14.dp,
+                        top = headerPad,
                         bottom = 24.dp,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(GridMath.GAP_H.dp),
                     verticalItemSpacing = GridMath.GAP_V.dp,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    item(span = StaggeredGridItemSpan.FullLine, key = "head") {
-                        HistoryHeader(total = total, cardView = true, onToggle = { setCard(false) })
-                    }
                     if (records.isEmpty()) {
                         item(span = StaggeredGridItemSpan.FullLine, key = "empty") {
                             HistoryEmpty(loading, error)
@@ -529,15 +537,12 @@ fun HistoryScreen(
                 contentPadding = PaddingValues(
                     start = GridMath.PAD_H.dp,
                     end = GridMath.PAD_H.dp,
-                    top = 14.dp,
+                    top = headerPad,
                     bottom = 24.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxSize(),
             ) {
-                item(key = "head") {
-                    HistoryHeader(total = total, cardView = false, onToggle = { setCard(true) })
-                }
                 if (records.isEmpty()) {
                     item(key = "empty") { HistoryEmpty(loading, error) }
                 } else {
@@ -564,6 +569,44 @@ fun HistoryScreen(
                 }
             }
         }
+
+        // 头部固定在顶部：黑底条盖在列表之上，滚动时内容从黑条下方掠过
+        HistoryHeaderBar(
+            total = total,
+            cardView = cardView,
+            onToggle = { setCard(!cardView) },
+            onHeightChange = { headerPx = it },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+    }
+}
+
+/** 历史页固定头部的兜底高度（标题行 + 上下内距），实测到位后按实测值留位。 */
+private const val HISTORY_HEADER_H = 56
+
+/** 历史页头部的外壳：不透明黑底 + 内距，高度回传给列表留位。 */
+@Composable
+private fun HistoryHeaderBar(
+    total: Int,
+    cardView: Boolean,
+    onToggle: () -> Unit,
+    onHeightChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Color.Black)
+            // 放在 padding 之前：量到的是含内距的整条高度
+            .onSizeChanged { onHeightChange(it.height) }
+            .padding(
+                start = GridMath.PAD_H.dp,
+                end = GridMath.PAD_H.dp,
+                top = 14.dp,
+                bottom = 10.dp,
+            ),
+    ) {
+        HistoryHeader(total = total, cardView = cardView, onToggle = onToggle)
     }
 }
 
