@@ -45,6 +45,18 @@ object LibraryState {
      */
     var randomEpoch by mutableStateOf(0)
         private set
+
+    /**
+     * 随机浮层当前停留在第几张（0 起）：切到别的 Tab 再回库页时恢复到同一张，
+     * 换一批 / 退出随机时归零。
+     */
+    var randomIndex by mutableStateOf(0)
+        private set
+
+    fun updateRandomIndex(index: Int) {
+        randomIndex = index.coerceAtLeast(0)
+    }
+
     var scrollTopTicket by mutableStateOf(0)
         private set
 
@@ -69,6 +81,7 @@ object LibraryState {
         if (conds.size >= LibraryFilterPrefs.MAX_CONDS || conds.contains(cond)) return
         conds = conds + cond
         randomMode = false
+        randomIndex = 0
         persist()
     }
 
@@ -85,6 +98,7 @@ object LibraryState {
     fun updateSort(value: String) {
         sort = value
         randomMode = false
+        randomIndex = 0
         persist()
     }
 
@@ -103,6 +117,8 @@ object LibraryState {
     fun pullRandom(): Boolean {
         val entered = !randomMode
         randomMode = true
+        // 新进入或换一批：都从第 1 张开始
+        randomIndex = 0
         randomEpoch++
         return entered
     }
@@ -114,6 +130,7 @@ object LibraryState {
     fun exitRandom(): Boolean {
         if (!randomMode) return false
         randomMode = false
+        randomIndex = 0
         return true
     }
 
@@ -132,6 +149,7 @@ object LibraryState {
         sort = clean.sort
         order = clean.order
         randomMode = false
+        randomIndex = 0
     }
 
     private fun persist() {
@@ -142,6 +160,7 @@ object LibraryState {
         query = ""
         conds = emptyList()
         randomMode = false
+        randomIndex = 0
         persist()
         scrollToTop()
     }

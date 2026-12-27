@@ -55,5 +55,37 @@ class RandomDeckSpecTest {
     fun `退出按钮满足最小触控区且大卡片有宽度上限`() {
         assertTrue(RandomDeckSpec.BACK_SIZE >= 48)
         assertTrue(RandomDeckSpec.CARD_MAX_WIDTH > RandomDeckSpec.CARD_PAD_H * 2)
+        // 卡片让开搜索栏、底部给按钮留位：三段互不重叠
+        assertEquals(
+            RandomDeckSpec.TOPBAR_H + RandomDeckSpec.CARD_TOP_GAP,
+            RandomDeckSpec.CARD_TOP_INSET,
+        )
+        assertEquals(
+            RandomDeckSpec.EXIT_GAP + RandomDeckSpec.BACK_SIZE + RandomDeckSpec.EXIT_BOTTOM_PAD,
+            RandomDeckSpec.EXIT_RESERVE,
+        )
+    }
+
+    @Test
+    fun `随机卡片序号跨 Tab 保留并在换批退出时归零`() {
+        LibraryState.home()
+        LibraryState.pullRandom()
+        assertEquals(0, LibraryState.randomIndex)
+        LibraryState.updateRandomIndex(3)
+        assertEquals(3, LibraryState.randomIndex)
+        // 同一次随机里再记序号不会被重置
+        LibraryState.updateRandomIndex(5)
+        assertEquals(5, LibraryState.randomIndex)
+        // 换一批（已处于随机模式时再拉一次）回到第 1 张
+        LibraryState.pullRandom()
+        assertEquals(0, LibraryState.randomIndex)
+        // 退出随机也归零
+        LibraryState.updateRandomIndex(2)
+        assertEquals(true, LibraryState.exitRandom())
+        assertEquals(0, LibraryState.randomIndex)
+        // 负数防御
+        LibraryState.updateRandomIndex(-4)
+        assertEquals(0, LibraryState.randomIndex)
+        LibraryState.home()
     }
 }

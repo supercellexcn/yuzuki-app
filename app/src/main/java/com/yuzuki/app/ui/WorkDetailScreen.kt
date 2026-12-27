@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -160,6 +161,13 @@ fun WorkDetailScreen(
     onOpenWork: (String) -> Unit,
     onOpenLibrary: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * 随机推荐浮层里的卡片形态：
+     * 通栏正方形大封面（宽 = 卡片宽）→ 作品信息 → 文件列表；
+     * 不显示「相关推荐」，也不请求推荐接口。其余交互（展开目录 / 播放 / 看图 / 收藏 / 点标签筛选）
+     * 与详情弹框完全复用同一套实现。
+     */
+    randomCard: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val playState by PlaybackController.state.collectAsState()
@@ -183,7 +191,7 @@ fun WorkDetailScreen(
                 error = it.message ?: "加载失败"
             },
         )
-        if (AppContainer.settings.current.recommendationEnabled) {
+        if (!randomCard && AppContainer.settings.current.recommendationEnabled) {
             recLoading = true
             AppContainer.api.recommendations(rj)
                 .onSuccess { recommendations = it }
@@ -192,7 +200,7 @@ fun WorkDetailScreen(
         }
     }
 
-    LaunchedEffect(rj) { reload() }
+    LaunchedEffect(rj, randomCard) { reload() }
     // 图片查看器打开时，系统返回先关查看器，不直接退出作品
     BackHandler(enabled = viewerIndex != null) { viewerIndex = null }
 
@@ -244,30 +252,68 @@ fun WorkDetailScreen(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             // .content padding: 14px 20px 24px；.player-view gap: 16
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp),
+            // 随机卡片形态：封面通栏贴卡片边缘，横向内距改由各内容块自己带
+            contentPadding = if (randomCard) {
+                PaddingValues(bottom = 24.dp)
+            } else {
+                PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp)
+            },
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item(key = "header") {
-                HeaderCard(
-                    work = work,
-                    coverUrl = AppContainer.api.coverUrl(rj),
-                    favored = fav,
-                    actorBg = actorBg,
-                    genreBg = genreBg,
-                    onToggleWorkFav = { scope.launch { FavoritesState.toggleWorkWithToast(rj) } },
-                    onCond = { cond ->
-                        LibraryState.addCond(cond)
-                        onOpenLibrary()
-                    },
-                    onToggleFav = { type, value, extra ->
-                        scope.launch { FavoritesState.toggleWithToast(type, value, extra) }
-                    },
-                )
+            if (randomCard) {
+                // ① 大封面：正方形，宽度 = 卡片宽
+                item(key = "cover") {
+                    WorkCover(
+                        work = work,
+                        coverUrl = AppContainer.api.coverUrl(rj),
+                        favored = fav,
+                        onToggleWorkFav = { scope.launch { FavoritesState.toggleWorkWithToast(rj) } },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .background(Color(0xFF0D0F12)),
+                    )
+                }
             }
 
-            item(key = "files_title") { WebSectionTitle("文件（${files.size}）") }
+            item(key = "header") {
+                val onToggleFav: (String, String, String) -> Unit = { type, value, extra ->
+                    scope.launch { FavoritesState.toggleWithToast(type, value, extra) }
+                }
+                val onCond: (FilterCond) -> Unit = { cond ->
+                    LibraryState.addCond(cond)
+                    onOpenLibrary()
+                }
+                if (randomCard) {
+                    // ② 作品信息：复用详情页信息块
+                    HeaderInfo(
+                        work = work,
+                        actorBg = actorBg,
+                        genreBg = genreBg,
+                        onCond = onCond,
+                        onToggleFav = onToggleFav,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    )
+                } else {
+                    HeaderCard(
+                        work = work,
+                        coverUrl = AppContainer.api.coverUrl(rj),
+                        favored = fav,
+                        actorBg = actorBg,
+                        genreBg = genreBg,
+                        onToggleWorkFav = { scope.launch { FavoritesState.toggleWorkWithToast(rj) } },
+                        onCond = onCond,
+                        onToggleFav = onToggleFav,
+                    )
+                }
+            }
+
+            // ③ 文件（随机卡片形态下信息块自带 16dp 横向内距）
+            val sectionPad = if (randomCard) Modifier.padding(horizontal = 16.dp) else Modifier
+            item(key = "files_title") { Box(sectionPad) { WebSectionTitle("文件（${files.size}）") } }
 
             item(key = "files") {
+                Box(sectionPad) {
                 FileListBlock(
                     files = files,
                     expanded = expanded,
@@ -291,9 +337,11 @@ fun WorkDetailScreen(
                         }
                     },
                 )
+                }
             }
 
-            if (AppContainer.settings.current.recommendationEnabled) {
+            // 随机推荐卡片不显示「相关推荐」：避免与左右滑切推荐抢横向手势，也少一层无关内容
+            if (!randomCard && AppContainer.settings.current.recommendationEnabled) {
                 item(key = "rec_title") { WebSectionTitle("相关推荐") }
                 item(key = "rec") {
                     RecBlock(
@@ -329,7 +377,6 @@ fun WorkDetailScreen(
 
 // ---------------------------------------------------------------- 顶部信息区
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeaderCard(
     work: Work,
@@ -349,124 +396,161 @@ private fun HeaderCard(
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         // .cover: 160×160（≤640px）/ radius 10 / 底色 #0d0f12 / FavoriteStar 6,6 30×30
-        Box(
+        WorkCover(
+            work = work,
+            coverUrl = coverUrl,
+            favored = favored,
+            onToggleWorkFav = onToggleWorkFav,
             modifier = Modifier
                 .size(160.dp)
                 .clip(CoverShape)
                 .background(Color(0xFF0D0F12)),
+        )
+        HeaderInfo(
+            work = work,
+            actorBg = actorBg,
+            genreBg = genreBg,
+            onCond = onCond,
+            onToggleFav = onToggleFav,
+        )
+    }
+}
+
+/**
+ * 封面（含左上角收藏星）：详情弹框用 160dp 方图；
+ * 随机推荐卡片用通栏正方形大图（调用方传 `fillMaxWidth().aspectRatio(1f)`）。
+ */
+@Composable
+private fun WorkCover(
+    work: Work,
+    coverUrl: String,
+    favored: Boolean,
+    onToggleWorkFav: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier) {
+        if (work.coverUrl.isNotBlank()) {
+            RemoteImage(url = coverUrl, modifier = Modifier.fillMaxSize())
+        } else {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(work.rjCode, fontSize = 15.sp, color = WebColors.Muted)
+            }
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(6.dp)
+                .size(30.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onToggleWorkFav),
+            contentAlignment = Alignment.Center,
         ) {
-            if (work.coverUrl.isNotBlank()) {
-                RemoteImage(url = coverUrl, modifier = Modifier.fillMaxSize())
-            } else {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(work.rjCode, fontSize = 15.sp, color = WebColors.Muted)
+            FavoriteStarIcon(
+                favored = favored,
+                tint = if (favored) MaterialTheme.colorScheme.primary else Color.White,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+/** 作品信息块（标题 + 社团 / 发售日 / 系列 / 销量 / 声优 / 类型）：详情弹框与随机卡片共用。 */
+@Composable
+private fun HeaderInfo(
+    work: Work,
+    actorBg: Color,
+    genreBg: Color,
+    onCond: (FilterCond) -> Unit,
+    onToggleFav: (String, String, String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // .info: gap 8；标题 margin-bottom 6 → 用 padding 补 6
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = work.title.ifBlank { work.rjCode },
+            fontSize = 24.sp,
+            lineHeight = 30.sp,
+            fontWeight = FontWeight.Bold,
+            color = WebColors.Text,
+            modifier = Modifier.padding(bottom = 6.dp),
+        )
+
+        if (work.circle.isNotBlank()) {
+            MetaRow("社团") {
+                Text(
+                    work.circle,
+                    fontSize = 15.sp,
+                    color = WebColors.Text,
+                    modifier = Modifier.clickable { onCond(FilterCond("circle", work.circle)) },
+                )
+                // 社团后的方形 +/- 标签：22×22 主题色
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(TagShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                        .clickable { onToggleFav("circle", work.circle, "") },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (FavoritesState.circles.contains(work.circle)) "−" else "+",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
                 }
             }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onToggleWorkFav),
-                contentAlignment = Alignment.Center,
-            ) {
-                FavoriteStarIcon(
-                    favored = favored,
-                    tint = if (favored) MaterialTheme.colorScheme.primary else Color.White,
-                    modifier = Modifier.size(22.dp),
+        }
+
+        if (work.releaseDate.isNotBlank()) {
+            MetaRow("发售日") {
+                Text(work.releaseDate, fontSize = 15.sp, color = WebColors.Text)
+            }
+        }
+
+        if (work.series.isNotBlank()) {
+            MetaRow("系列") {
+                Text(
+                    work.series,
+                    fontSize = 15.sp,
+                    color = WebColors.Text,
+                    modifier = Modifier.clickable { onCond(FilterCond("series", work.series)) },
                 )
             }
         }
 
-        // .info: gap 8；标题 margin-bottom 6 → 用 padding 补 6
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = work.title.ifBlank { work.rjCode },
-                fontSize = 24.sp,
-                lineHeight = 30.sp,
-                fontWeight = FontWeight.Bold,
-                color = WebColors.Text,
-                modifier = Modifier.padding(bottom = 6.dp),
-            )
-
-            if (work.circle.isNotBlank()) {
-                MetaRow("社团") {
-                    Text(
-                        work.circle,
-                        fontSize = 15.sp,
-                        color = WebColors.Text,
-                        modifier = Modifier.clickable { onCond(FilterCond("circle", work.circle)) },
-                    )
-                    // 社团后的方形 +/- 标签：22×22 主题色
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(TagShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                            .clickable { onToggleFav("circle", work.circle, "") },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            if (FavoritesState.circles.contains(work.circle)) "−" else "+",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    }
-                }
+        if (work.salesCount != null) {
+            MetaRow("销量") {
+                Text("%,d".format(work.salesCount), fontSize = 15.sp, color = WebColors.Text)
             }
+        }
 
-            if (work.releaseDate.isNotBlank()) {
-                MetaRow("发售日") {
-                    Text(work.releaseDate, fontSize = 15.sp, color = WebColors.Text)
-                }
-            }
-
-            if (work.series.isNotBlank()) {
-                MetaRow("系列") {
-                    Text(
-                        work.series,
-                        fontSize = 15.sp,
-                        color = WebColors.Text,
-                        modifier = Modifier.clickable { onCond(FilterCond("series", work.series)) },
+        if (work.actors.isNotEmpty()) {
+            MetaRow("声优") {
+                work.actors.forEach { actor ->
+                    FavableTag(
+                        text = actor,
+                        category = "",
+                        background = actorBg,
+                        favored = FavoritesState.actors.contains(actor),
+                        onOpen = { onCond(FilterCond("actor", actor)) },
+                        onToggle = { onToggleFav("actor", actor, "") },
                     )
                 }
             }
+        }
 
-            if (work.salesCount != null) {
-                MetaRow("销量") {
-                    Text("%,d".format(work.salesCount), fontSize = 15.sp, color = WebColors.Text)
-                }
-            }
-
-            if (work.actors.isNotEmpty()) {
-                MetaRow("声优") {
-                    work.actors.forEach { actor ->
-                        FavableTag(
-                            text = actor,
-                            category = "",
-                            background = actorBg,
-                            favored = FavoritesState.actors.contains(actor),
-                            onOpen = { onCond(FilterCond("actor", actor)) },
-                            onToggle = { onToggleFav("actor", actor, "") },
-                        )
-                    }
-                }
-            }
-
-            if (work.tags.isNotEmpty()) {
-                MetaRow("类型") {
-                    work.tags.forEach { tag ->
-                        FavableTag(
-                            text = tag.name,
-                            category = tag.category,
-                            background = genreBg,
-                            favored = FavoritesState.tags.contains(tag.name),
-                            onOpen = { onCond(FilterCond("tag", tag.name)) },
-                            onToggle = { onToggleFav("tag", tag.name, tag.category) },
-                        )
-                    }
+        if (work.tags.isNotEmpty()) {
+            MetaRow("类型") {
+                work.tags.forEach { tag ->
+                    FavableTag(
+                        text = tag.name,
+                        category = tag.category,
+                        background = genreBg,
+                        favored = FavoritesState.tags.contains(tag.name),
+                        onOpen = { onCond(FilterCond("tag", tag.name)) },
+                        onToggle = { onToggleFav("tag", tag.name, tag.category) },
+                    )
                 }
             }
         }

@@ -302,7 +302,10 @@ fun RootScreen(
                     state = pagerState,
                     // 邻页预组合，手指一拖内容就已经在那儿了
                     beyondViewportPageCount = 1,
-                    userScrollEnabled = overlayRoute == null && !drawerOpen && !PlaylistDrag.active,
+                    userScrollEnabled = overlayRoute == null && !drawerOpen && !PlaylistDrag.active &&
+                        // 库页随机浮层打开时：横向手势被浮层接管为「上一个 / 下一个推荐」，
+                        // 不再切换底部 Tab（切到别的 Tab 后恢复正常）
+                        !(LibraryState.randomMode && tabOf(pagerState.currentPage) == MainTab.Library),
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
                     // 每页必须裁到自己的边界：播放器背景是 blur(Unbounded)，不裁会糊出页外，

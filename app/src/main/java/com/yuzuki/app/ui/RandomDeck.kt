@@ -8,10 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -26,6 +24,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,24 +37,43 @@ import com.yuzuki.app.ui.theme.LocalAppearance
 import com.yuzuki.app.ui.theme.ShapeCard
 import com.yuzuki.app.ui.theme.WebColors
 import com.yuzuki.app.ui.theme.YuzukiRadius
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.roundToInt
 
-/** 随机推荐卡片栈的纯逻辑与尺寸常量（JVM 单测可直接断言）。 */
+/** 随机推荐浮层的纯逻辑与尺寸常量（JVM 单测可直接断言）。 */
 object RandomDeckSpec {
-    /** 浮层卡片左右留白（dp）。 */
-    const val CARD_PAD_H = 16
+    /** 卡片左右留白（dp）。 */
+    const val CARD_PAD_H = 12
 
-    /** 浮层卡片宽度上限（dp）：手机上占满内容宽度，平板上不至于拉得过大。 */
+    /** 卡片宽度上限（dp）：手机上占满内容宽度，平板上不至于拉得过大。 */
     const val CARD_MAX_WIDTH = 520
 
-    /** 卡片圆角（dp），复用全局卡片圆角令牌 [YuzukiRadius.Card]。 */
-    val CARD_RADIUS: Int = YuzukiRadius.Card.value.toInt()
+    /** 库页搜索栏高度（56dp 栏 + 1dp 分割线）：卡片从它下方开始，搜索栏留在浮层后面被模糊覆盖。 */
+    const val TOPBAR_H = 57
 
-    /** 下方圆形退出按钮直径（dp，≥48dp 触控区）。 */
+    /** 搜索栏底边到卡片顶边的间隙（dp）。 */
+    const val CARD_TOP_GAP = 8
+
+    /** 卡片顶边到库页顶部的距离（dp）。 */
+    const val CARD_TOP_INSET = TOPBAR_H + CARD_TOP_GAP
+
+    /** 圆形退出按钮直径（dp，≥48dp 触控区）。 */
     const val BACK_SIZE = 56
 
     /** 返回图标尺寸（dp）。 */
     const val BACK_ICON = 24
+
+    /** 卡片底边到圆形按钮的间距（dp）。 */
+    const val EXIT_GAP = 10
+
+    /** 圆形按钮到库页内容区底边（底部导航栏上沿）的间距（dp）。 */
+    const val EXIT_BOTTOM_PAD = 12
+
+    /** 卡片下方为圆形按钮预留的总高度（dp）：间距 + 按钮 + 底部间距。 */
+    const val EXIT_RESERVE = EXIT_GAP + BACK_SIZE + EXIT_BOTTOM_PAD
+
+    /** 卡片圆角（dp），复用全局卡片圆角令牌 [YuzukiRadius.Card]。 */
+    val CARD_RADIUS: Int = YuzukiRadius.Card.value.toInt()
 
     /**
      * 批次指纹：作品顺序 / 集合变了就换 key，分页状态重建回第 1 张。
@@ -66,15 +84,17 @@ object RandomDeckSpec {
 }
 
 /**
- * 随机推荐浮层内容：库界面之上的弹出大卡片，卡片内就是**作品详情**（[WorkDetailScreen]，
- * 与点开作品详情弹框的内容一致：封面、标题、社团 / 发售日 / 系列 / 销量 / 声优 / 类型、
- * 文件列表与相关推荐），一次只展示一个作品。底层库页的模糊与压暗由 `LibraryScreen` 负责。
+ * 随机推荐浮层内容：库界面之上的一张弹出大卡片（右侧示意图），卡片里就是详情界面（[WorkDetailScreen]
+ * 的随机卡片形态），从上到下依次是：
+ * ① 通栏正方形大封面（宽度 = 卡片宽） → ② 作品信息 → ③ 文件列表；不含相关推荐。
+ * 底层库页（含搜索栏）的虚化与压暗由 `LibraryScreen` 负责。
  *
- * - 左右滑：`HorizontalPager(reverseLayout = true)` —— 右滑 = 下一个推荐，左滑 = 上一个；
- *   在第 1 张继续左滑 / 最后一张继续右滑都由 Pager 边界自然吸收（无动作、不换批，换批走右半屏下拉）。
- * - 卡片下方固定居中的 56dp 圆形返回按钮：退出随机推荐（与「右半屏下拉按住 N 秒」并存）。
- * - 数据换了批次（换一批 / 条件变化）时按 [RandomDeckSpec.batchKey] 重置，回到第 1 张。
- * - 进场：自下向上弹出（上移 + 轻微放大 + 淡入），约 240ms。
+ * - 整个浮层区域（不只是卡片本身）都是横向分页区：`HorizontalPager(reverseLayout = true)`，
+ *   右滑 = 下一个推荐、左滑 = 上一个；第 1 张继续左滑 / 末张继续右滑由 Pager 边界自然吸收。
+ * - 深色的库页 Tab 横滑在 `RootScreen` 里随随机浮层打开而关闭，横滑只用于切随机推荐。
+ * - 卡片下方固定居中的 56dp 圆形返回按钮退出随机（与「右半屏下拉按住 N 秒」并存）。
+ * - 当前是第几张记在 [LibraryState.randomIndex]：切到别的 Tab 再回来仍停在原卡片。
+ * - 换一批 / 条件变化时按 [RandomDeckSpec.batchKey] 重置回第 1 张；进场自下向上弹出。
  */
 @Composable
 fun RandomDeck(
@@ -88,7 +108,7 @@ fun RandomDeck(
     val panelBg = WebColors.panel(nav, 1f)
     val controlBg = WebColors.control(appearance.controlAlpha)
 
-    // 弹出动画：只做进场进度，不改布局尺寸，不拦截触摸
+    // 弹出动画：整体上移 + 轻微放大 + 淡入；只影响绘制，不改布局、不拦截触摸
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
     val enter by animateFloatAsState(
@@ -98,27 +118,17 @@ fun RandomDeck(
     )
 
     val batchKey = remember(items) { RandomDeckSpec.batchKey(items) }
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                val p = enter.coerceIn(0f, 1f)
-                // 整数像素对齐，停下后文字不被半像素采样糊掉
-                translationY = ((1f - p) * 64f).dp.toPx().roundToInt().toFloat()
-                alpha = p
-                scaleX = 0.94f + 0.06f * p
-                scaleY = 0.94f + 0.06f * p
-            }
-            .padding(
-                start = RandomDeckSpec.CARD_PAD_H.dp,
-                end = RandomDeckSpec.CARD_PAD_H.dp,
-                top = 18.dp,
-                bottom = 14.dp,
-            ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+
+    Box(modifier = modifier.fillMaxSize()) {
         key(batchKey) {
-            val pagerState = rememberPagerState(pageCount = { items.size })
+            val startPage = LibraryState.randomIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+            val pagerState = rememberPagerState(initialPage = startPage, pageCount = { items.size })
+            // 记住当前是第几张：切走 Tab 回来（组合重建）从同一张继续
+            LaunchedEffect(pagerState) {
+                snapshotFlow { pagerState.currentPage }.distinctUntilChanged().collect { page ->
+                    if (items.isNotEmpty()) LibraryState.updateRandomIndex(page)
+                }
+            }
             HorizontalPager(
                 state = pagerState,
                 // 反转滚动方向：右滑进入下一页（下一个推荐），左滑回上一页
@@ -126,37 +136,60 @@ fun RandomDeck(
                 // 邻页预组合，手指一拖详情已在，切换不空白
                 beyondViewportPageCount = 1,
                 modifier = Modifier
-                    .weight(1f)
-                    .widthIn(max = RandomDeckSpec.CARD_MAX_WIDTH.dp)
-                    .fillMaxWidth(),
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = enter.coerceIn(0f, 1f)
+                        // 整数像素对齐，停下后文字不被半像素采样糊掉
+                        translationY = ((1f - p) * 48f).dp.toPx().roundToInt().toFloat()
+                        alpha = p
+                        scaleX = 0.94f + 0.06f * p
+                        scaleY = 0.94f + 0.06f * p
+                    },
             ) { page ->
                 val work = items.getOrNull(page) ?: return@HorizontalPager
-                // 每个作品一份滚动状态：左右切页 / 换作品不会继承上一个作品的浏览位置
+                // 每个作品独立滚动状态：左右切页 / 切 Tab 回来按作品保留
                 val listState = remember(work.rjCode) { LazyListState() }
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(ShapeCard)
-                        .background(panelBg)
-                        .border(1.dp, WebColors.Border, ShapeCard),
+                        .padding(
+                            start = RandomDeckSpec.CARD_PAD_H.dp,
+                            end = RandomDeckSpec.CARD_PAD_H.dp,
+                            // 顶边让开库页搜索栏：搜索栏留在浮层后面被模糊覆盖
+                            top = RandomDeckSpec.CARD_TOP_INSET.dp,
+                            // 底部给圆形退出按钮留位置（卡片不盖住按钮）
+                            bottom = RandomDeckSpec.EXIT_RESERVE.dp,
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    WorkDetailScreen(
-                        rj = work.rjCode,
-                        listState = listState,
-                        onOpenWork = onOpenWork,
-                        // 在随机浮层里点条件：addCond 已退出随机回到库页，这里无需再跳转
-                        onOpenLibrary = {},
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .widthIn(max = RandomDeckSpec.CARD_MAX_WIDTH.dp)
+                            .fillMaxWidth()
+                            .clip(ShapeCard)
+                            .background(panelBg)
+                            .border(1.dp, WebColors.Border, ShapeCard),
+                    ) {
+                        WorkDetailScreen(
+                            rj = work.rjCode,
+                            listState = listState,
+                            onOpenWork = onOpenWork,
+                            // 随机浮层内点条件：addCond 已退出随机回到库页，无需再跳转
+                            onOpenLibrary = {},
+                            modifier = Modifier.fillMaxSize(),
+                            randomCard = true,
+                        )
+                    }
                 }
             }
         }
 
-        Spacer(Modifier.height(10.dp))
-
-        // 卡片下方：圆形返回控件，点击退出随机推荐
+        // 卡片下方固定居中的圆形返回控件，点击退出随机推荐
         Box(
             modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = RandomDeckSpec.EXIT_BOTTOM_PAD.dp)
                 .size(RandomDeckSpec.BACK_SIZE.dp)
                 .clip(CircleShape)
                 .background(controlBg)
