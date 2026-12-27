@@ -50,6 +50,8 @@ object PlaybackController {
     private var pendingSnapshot: PlaybackSnapshot? = null
     private var restoreConsumed = false
     private var restoreRequested = false
+    /** 本次恢复是否要直接展开全屏播放器：仅「点通知 / 打开播放页」为 true，启动预还原为 false。 */
+    private var restoreFullscreen = false
     /** 已还原 UI 但还没把队列下发给 Media3；此时任何播放器回调都不得覆盖进度。 */
     private var pendingStart = false
     /**
@@ -78,8 +80,20 @@ object PlaybackController {
         }
     }
 
-    /** UI 进场调用：提前连上服务，重建 Activity 后仍能直接读到正在播放的曲目。 */
-    fun warmUp() = connect()
+    /**
+     * UI 进场调用：连上服务，并**立即用本机快照还原上次播放的曲目 / 进度到 UI 状态**
+     * （供底部导航播放器图标的进度环等展示），但保持暂停、不展开全屏播放器、不自动开播。
+     * 之前只在打开播放页（[setFullscreen]）才恢复，导致冷启动时导航图标进度环是空的。
+     * 后台本就在播时由 RestoreLogic 判定丢弃旧快照，不会覆盖正在播放的内容。
+     */
+    fun warmUp() {
+        if (!restoreConsumed) {
+            restoreRequested = true
+            restoreFullscreen = false
+            tryRestore()
+        }
+        connect()
+    }
 
     // ---- UI 指令 ----
 
@@ -283,10 +297,13 @@ object PlaybackController {
     }
 
     fun setFullscreen(visible: Boolean) {
-        // 打开播放页时才消费快照：不打开就不恢复，也不会打断正在播放的内容
+        // 打开播放页时确保快照已还原（冷启动时 warmUp 已预还原过就不会重复消费）
         if (visible) {
+            restoreFullscreen = true
             restoreRequested = true
             tryRestore()
+        } else {
+            restoreFullscreen = false
         }
         _state.value = _state.value.copy(fullscreen = visible)
     }
@@ -346,7 +363,8 @@ object PlaybackController {
             playing = false,
             positionMs = snapshot.positionMs,
             durationMs = snapshot.durationMs,
-            fullscreen = true,
+            // 启动预还原不跳播放页；从播放页 / 通知进入才展开全屏
+            fullscreen = restoreFullscreen,
         )
     }
 
@@ -429,6 +447,7 @@ object PlaybackController {
         pendingSnapshot = null
         restoreConsumed = true
         restoreRequested = false
+        restoreFullscreen = false
         pendingStart = false
         awaitingStartPosition = false
         startTargetMs = 0L
