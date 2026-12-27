@@ -407,9 +407,9 @@ fun LibraryScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    // 随机浮层打开时底层只做背景：不再跟手位移、不再接下拉手势（手势归浮层）
+                    // 随机浮层打开时底层只做背景：不再跟手位移、不再接下拉手势（浮层内也没有下拉交互）
                     .offset { if (LibraryState.randomMode) IntOffset.Zero else IntOffset(0, pullReveal.roundToInt()) }
-                    .then(if (LibraryState.randomMode) Modifier else feedPull),
+                    .then(if (RandomDeckSpec.libraryFeedPullEnabled(LibraryState.randomMode)) feedPull else Modifier),
             ) {
                 when {
                     vm.error != null && vm.items.isEmpty() -> StateBox(

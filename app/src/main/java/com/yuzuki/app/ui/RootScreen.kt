@@ -239,10 +239,10 @@ fun RootScreen(
             // 覆盖层（设置 / 详情 / 收藏 / 改密）整层不参与侧栏手势：
             // 设置页的滑块、收藏页的横向标签都是按住横滑，外层旁路观察看不到子级消费，
             // 不排除的话拖滑块就会把侧栏拉出来。覆盖层里也没有需要拉侧栏的入口。
-            if (overlayRoute != null) return@awaitEachGesture
-            // 库页随机浮层打开时：横向手势全部交给随机卡片切换上一个 / 下一个，
+            // 库页随机浮层打开时同理：横向手势全部交给随机卡片切换上一个 / 下一个，
             // 不能再把筛选侧栏拉出来（切到别的 Tab 后恢复正常）
-            if (LibraryState.randomMode && tabOf(pagerState.currentPage) == MainTab.Library) {
+            val randomOnLibrary = LibraryState.randomMode && tabOf(pagerState.currentPage) == MainTab.Library
+            if (!RandomDeckSpec.drawerSwipeEnabled(overlayOpen = overlayRoute != null, randomOnLibraryTab = randomOnLibrary)) {
                 return@awaitEachGesture
             }
             var lastX = down.position.x
@@ -310,7 +310,10 @@ fun RootScreen(
                     userScrollEnabled = overlayRoute == null && !drawerOpen && !PlaylistDrag.active &&
                         // 库页随机浮层打开时：横向手势被浮层接管为「上一个 / 下一个推荐」，
                         // 不再切换底部 Tab（切到别的 Tab 后恢复正常）
-                        !(LibraryState.randomMode && tabOf(pagerState.currentPage) == MainTab.Library),
+                        RandomDeckSpec.tabPagerScrollEnabled(
+                            randomMode = LibraryState.randomMode,
+                            onLibraryTab = tabOf(pagerState.currentPage) == MainTab.Library,
+                        ),
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
                     // 每页必须裁到自己的边界：播放器背景是 blur(Unbounded)，不裁会糊出页外，

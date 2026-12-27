@@ -93,6 +93,17 @@ object RandomDeckSpec {
         if (count <= 0) return 0
         return (count - 1 - page).coerceIn(0, count - 1)
     }
+
+    /** 库页随机浮层打开时，外层 Tab Pager 的横滑必须关闭（横滑归随机卡片切上一个/下一个）。 */
+    fun tabPagerScrollEnabled(randomMode: Boolean, onLibraryTab: Boolean): Boolean =
+        !(randomMode && onLibraryTab)
+
+    /** 库页随机浮层打开时，左边缘右滑拉出筛选侧栏的手势必须关闭。 */
+    fun drawerSwipeEnabled(overlayOpen: Boolean, randomOnLibraryTab: Boolean): Boolean =
+        !overlayOpen && !randomOnLibraryTab
+
+    /** 库页顶部下拉（左半屏切展示形态 / 右半屏进入随机）只在常规列表生效。 */
+    fun libraryFeedPullEnabled(randomMode: Boolean): Boolean = !randomMode
 }
 
 /**

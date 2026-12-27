@@ -94,6 +94,21 @@ class RandomDeckSpecTest {
     }
 
     @Test
+    fun `随机浮层打开时屏蔽库页横滑切换Tab与拉出筛选侧栏，并关掉底层下拉`() {
+        // 库页 + 随机浮层：Tab 横滑关闭；别的 Tab 正常
+        assertTrue(!RandomDeckSpec.tabPagerScrollEnabled(randomMode = true, onLibraryTab = true))
+        assertTrue(RandomDeckSpec.tabPagerScrollEnabled(randomMode = true, onLibraryTab = false))
+        assertTrue(RandomDeckSpec.tabPagerScrollEnabled(randomMode = false, onLibraryTab = true))
+        // 库页 + 随机浮层：筛选侧栏手势关闭；普通覆盖层 / 常规库页正常判断
+        assertTrue(!RandomDeckSpec.drawerSwipeEnabled(overlayOpen = false, randomOnLibraryTab = true))
+        assertTrue(!RandomDeckSpec.drawerSwipeEnabled(overlayOpen = true, randomOnLibraryTab = false))
+        assertTrue(RandomDeckSpec.drawerSwipeEnabled(overlayOpen = false, randomOnLibraryTab = false))
+        // 随机浮层内没有任何下拉交互：底层列表的下拉手势也一并关闭
+        assertTrue(!RandomDeckSpec.libraryFeedPullEnabled(randomMode = true))
+        assertTrue(RandomDeckSpec.libraryFeedPullEnabled(randomMode = false))
+    }
+
+    @Test
     fun `随机卡片序号跨 Tab 保留并在换批退出时归零`() {
         LibraryState.home()
         LibraryState.pullRandom()
