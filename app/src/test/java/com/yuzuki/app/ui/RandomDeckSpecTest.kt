@@ -67,6 +67,33 @@ class RandomDeckSpecTest {
     }
 
     @Test
+    fun `右滑切到下一个，左滑切到上一个，首张左滑与末张右滑无效`() {
+        val n = 3
+        // 普通 HorizontalPager：手指右滑 = 页码 -1，左滑 = 页码 +1；到边界就停在原页
+        fun swipe(index: Int, pageDelta: Int): Int {
+            val page = RandomDeckSpec.pageForIndex(index, n)
+            val target = (page + pageDelta).coerceIn(0, n - 1)
+            return RandomDeckSpec.indexForPage(target, n)
+        }
+        // 第 1 张：右滑 → 第 2 张；左滑 → 原地（无效）
+        assertEquals(1, swipe(0, -1))
+        assertEquals(0, swipe(0, +1))
+        // 中间：右滑下一个，左滑上一个
+        assertEquals(2, swipe(1, -1))
+        assertEquals(0, swipe(1, +1))
+        // 最后一张：右滑 → 原地（无效）；左滑 → 上一个
+        assertEquals(2, swipe(2, -1))
+        assertEquals(1, swipe(2, +1))
+        // 页码 ↔ 下标互逆
+        for (i in 0 until n) {
+            assertEquals(i, RandomDeckSpec.indexForPage(RandomDeckSpec.pageForIndex(i, n), n))
+        }
+        // 空列表防御
+        assertEquals(0, RandomDeckSpec.pageForIndex(0, 0))
+        assertEquals(0, RandomDeckSpec.indexForPage(0, 0))
+    }
+
+    @Test
     fun `随机卡片序号跨 Tab 保留并在换批退出时归零`() {
         LibraryState.home()
         LibraryState.pullRandom()

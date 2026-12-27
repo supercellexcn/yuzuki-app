@@ -342,10 +342,7 @@ fun LibraryScreen(
 
     val feedPull = Modifier.feedPullGesture(
         atTop = {
-            // 随机模式展示单张卡片（没有列表 / 网格），下拉手势必须始终可用：
-            // 用于换一批或按住退出
-            if (LibraryState.randomMode) true
-            else if (LibraryState.view == LibraryView.List) {
+            if (LibraryState.view == LibraryView.List) {
                 listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
             } else {
                 gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
@@ -360,9 +357,8 @@ fun LibraryScreen(
             settlePull()
         },
         onCancel = ::settlePull,
-        // 随机模式没有别的出口：右半屏下拉越过门槛后按住不动（时长见设置）退出，
-        // 松手不再「换一批」
-        holdEnabled = { LibraryState.randomMode },
+        // 下拉手势只在常规列表 / 网格生效（随机浮层打开时整个手势摘掉，不再有换一批 / 按住退出）
+        holdEnabled = { false },
         holdMs = holdMs,
         onHoldTick = { holdSec = it },
         onHold = {
@@ -538,7 +534,8 @@ fun LibraryScreen(
         }
         }
 
-        // 随机推荐浮层：伏在（已虚化的）库界面之上，卡片弹出展示作品详情
+        // 随机推荐浮层：伏在（已虚化的）库界面之上，卡片弹出展示作品详情。
+        // 浮层内不再接管任何下拉手势：没有换一批 / 按住退出，出口只有圆形返回按钮（和系统返回）。
         if (LibraryState.randomMode) {
             Box(modifier = Modifier.fillMaxSize()) {
                 // 压暗 + 拦截底层触摸（模糊在底层 Column 上，随 blurFraction 渐入）
@@ -552,33 +549,17 @@ fun LibraryScreen(
                             onClick = {},
                         ),
                 )
-                FeedPullHint(
-                    side = pullSide,
-                    reveal = { pullReveal },
-                    thresholdPx = triggerPx,
-                    exitRandomHint = true,
-                    holdRemaining = { holdSec },
-                    holdTotalSec = interaction.exitRandomHoldSeconds,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .offset { IntOffset(0, pullReveal.roundToInt()) }
-                        .then(feedPull),
-                ) {
-                    if (vm.items.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(modifier = Modifier.size(32.dp))
-                        }
-                    } else {
-                        RandomDeck(
-                            items = vm.items,
-                            onOpenWork = onOpenWork,
-                            onExit = ::exitRandomMode,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                if (vm.items.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(32.dp))
                     }
+                } else {
+                    RandomDeck(
+                        items = vm.items,
+                        onOpenWork = onOpenWork,
+                        onExit = ::exitRandomMode,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
             }
         }

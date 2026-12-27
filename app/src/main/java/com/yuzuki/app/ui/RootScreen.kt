@@ -231,7 +231,7 @@ fun RootScreen(
     //
     // 防误触：列表纵向滑动时手指难免带一点横向抖动，所以必须"向右位移明显大于纵向位移"
     // 才拉起侧栏；已经上手拖侧栏后若纵向分量转为占主导，立刻回弹并放弃这次手势。
-    val drawerObserve = Modifier.pointerInput(pagerState, playState.fullscreen, overlayRoute) {
+    val drawerObserve = Modifier.pointerInput(pagerState, playState.fullscreen, overlayRoute, LibraryState.randomMode) {
         val startSlop = 16.dp.toPx()      // 起手门槛（≈48px），轻微抖动不会触发
         val verticalSlop = 24.dp.toPx()
         awaitEachGesture {
@@ -240,6 +240,11 @@ fun RootScreen(
             // 设置页的滑块、收藏页的横向标签都是按住横滑，外层旁路观察看不到子级消费，
             // 不排除的话拖滑块就会把侧栏拉出来。覆盖层里也没有需要拉侧栏的入口。
             if (overlayRoute != null) return@awaitEachGesture
+            // 库页随机浮层打开时：横向手势全部交给随机卡片切换上一个 / 下一个，
+            // 不能再把筛选侧栏拉出来（切到别的 Tab 后恢复正常）
+            if (LibraryState.randomMode && tabOf(pagerState.currentPage) == MainTab.Library) {
+                return@awaitEachGesture
+            }
             var lastX = down.position.x
             var lastY = down.position.y
             var sumX = 0f      // 水平位移（右为正）
