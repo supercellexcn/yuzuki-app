@@ -271,13 +271,6 @@ fun LibraryScreen(
             vm.requestPage(reset = false, fingerprint = fingerprint)
         }
     }
-    // 随机追加失败时轻提示一次，不自动重试（避免失败后原地反复请求）
-    LaunchedEffect(LibraryState.randomMode, vm.loadMoreError) {
-        if (LibraryState.randomMode && vm.loadMoreError != null) {
-            AppToast.show("加载更多随机推荐失败")
-        }
-    }
-
     // 返回主页时兜底恢复一次：滚动 state 一般会自行保留，这里防容器重建 / 索引被 clamp。
     // 只在进入页面执行，不能挂在 items.size 上 —— 否则翻页（50→100）会把用户拉回旧位置。
     LaunchedEffect(Unit) {
@@ -335,11 +328,10 @@ fun LibraryScreen(
         }
     }
 
-    /** 退出随机推荐：只认「确实在随机模式」，避免重复提示。按钮与长按出口共用。 */
+    /** 退出随机推荐：只认「确实在随机模式」。不弹 toast（会挡住底部控件）。 */
     fun exitRandomMode() {
         if (LibraryState.exitRandom()) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            AppToast.show("已退出随机推荐")
         }
     }
 
@@ -360,8 +352,8 @@ fun LibraryScreen(
                 )
             }
             FeedPullSide.Right -> {
-                val entered = LibraryState.pullRandom()
-                AppToast.show(if (entered) "随机推荐" else "换一批随机推荐")
+                // 进入随机不弹 toast：底部控件马上出现，toast 会挡住它们
+                LibraryState.pullRandom()
             }
             FeedPullSide.NONE -> Unit
         }
@@ -595,6 +587,12 @@ fun LibraryScreen(
                         items = vm.items,
                         onOpenWork = onOpenWork,
                         onExit = ::exitRandomMode,
+                        hasMore = !vm.endReached,
+                        onLoadMore = {
+                            if (!vm.loading && !vm.endReached) {
+                                vm.requestPage(reset = false, fingerprint = fingerprint)
+                            }
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

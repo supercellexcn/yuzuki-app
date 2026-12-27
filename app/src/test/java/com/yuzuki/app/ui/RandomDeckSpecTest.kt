@@ -24,7 +24,13 @@ class RandomDeckSpecTest {
             RandomDeckSpec.EXIT_GAP + RandomDeckSpec.BACK_SIZE + RandomDeckSpec.EXIT_BOTTOM_PAD,
             RandomDeckSpec.EXIT_RESERVE,
         )
-        assertEquals(10, RandomDeckSpec.PAGE_SIZE)
+        assertEquals(RandomDeckSpec.PAGE_SIZE, 10)
+        // 卡片 / 按钮圆角 = 标签圆角（4dp），不再用大圆角
+        assertEquals(4, RandomDeckSpec.CARD_RADIUS)
+        // 左右长条按钮：距屏幕边缘 = 卡片左右留白，距圆形控件 = 两倍该留白
+        assertEquals(RandomDeckSpec.CARD_PAD_H, RandomDeckSpec.CARD_TOP_INSET)
+        assertEquals(RandomDeckSpec.CARD_PAD_H * 2, RandomDeckSpec.CONTROL_GAP)
+        assertTrue(RandomDeckSpec.CLOSE_ICON < RandomDeckSpec.BACK_SIZE)
     }
 
     @Test
@@ -36,6 +42,9 @@ class RandomDeckSpecTest {
         assertTrue(!RandomDeckSpec.shouldLoadMoreRandom(currentIndex = 9, loadedCount = 20, loading = false, endReached = false))
         assertTrue(!RandomDeckSpec.shouldLoadMoreRandom(currentIndex = 18, loadedCount = 20, loading = false, endReached = false))
         assertTrue(RandomDeckSpec.shouldLoadMoreRandom(currentIndex = 19, loadedCount = 20, loading = false, endReached = false))
+        // 以此类推：第 30 张（下标 29）再请求 40
+        assertTrue(!RandomDeckSpec.shouldLoadMoreRandom(currentIndex = 28, loadedCount = 30, loading = false, endReached = false))
+        assertTrue(RandomDeckSpec.shouldLoadMoreRandom(currentIndex = 29, loadedCount = 30, loading = false, endReached = false))
         // 正在请求 / 已抽干 / 空列表都不重复请求
         assertTrue(!RandomDeckSpec.shouldLoadMoreRandom(currentIndex = 9, loadedCount = 10, loading = true, endReached = false))
         assertTrue(!RandomDeckSpec.shouldLoadMoreRandom(currentIndex = 9, loadedCount = 10, loading = false, endReached = true))
