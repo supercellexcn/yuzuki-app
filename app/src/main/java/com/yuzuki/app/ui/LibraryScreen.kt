@@ -302,6 +302,14 @@ fun LibraryScreen(
         }
     }
 
+    /** 退出随机推荐：只认「确实在随机模式」，避免重复提示。按钮与长按出口共用。 */
+    fun exitRandomMode() {
+        if (LibraryState.exitRandom()) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            AppToast.show("已退出随机推荐")
+        }
+    }
+
     /**
      * 松手生效：左半屏循环切换「列表 → 卡片详情 → 封面模式」，右半屏进入随机 / 换一批。
      */
@@ -328,7 +336,10 @@ fun LibraryScreen(
 
     val feedPull = Modifier.feedPullGesture(
         atTop = {
-            if (LibraryState.view == LibraryView.List) {
+            // 随机模式展示单张卡片（没有列表 / 网格），下拉手势必须始终可用：
+            // 用于换一批或按住退出
+            if (LibraryState.randomMode) true
+            else if (LibraryState.view == LibraryView.List) {
                 listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
             } else {
                 gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
@@ -350,10 +361,7 @@ fun LibraryScreen(
         onHoldTick = { holdSec = it },
         onHold = {
             holdSec = 0
-            if (LibraryState.exitRandom()) {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                AppToast.show("已退出随机推荐")
-            }
+            exitRandomMode()
             settlePull()
         },
     )
@@ -391,6 +399,29 @@ fun LibraryScreen(
                         modifier = Modifier.padding(horizontal = PAGE_PAD_H.dp).fillMaxWidth(),
                         onRetry = { vm.requestPage(reset = true, fingerprint = fingerprint) },
                     )
+                    // 随机模式：内容区中央一张放大的作品详情卡片，一次看一个作品；
+                    // 数据还没到位（刚进入 / 换一批）时先显示加载圈
+                    LibraryState.randomMode -> if (vm.items.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                        }
+                    } else {
+                        RandomDeck(
+                            items = vm.items,
+                            cardBg = cardBg,
+                            metaBg = metaBg,
+                            genreBg = genreBg,
+                            actorBg = actorBg,
+                            controlBg = controlBg,
+                            onOpenWork = onOpenWork,
+                            onCond = { cond -> LibraryState.addCond(cond) },
+                            onExit = ::exitRandomMode,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                     // 列表模式：一行一个作品，整片圆角容器 + 行间 1px 分隔
                     LibraryState.view == LibraryView.List -> Box(
                         modifier = Modifier
