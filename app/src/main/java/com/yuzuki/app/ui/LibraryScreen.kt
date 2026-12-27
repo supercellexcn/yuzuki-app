@@ -1,7 +1,9 @@
 package com.yuzuki.app.ui
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -113,6 +116,9 @@ private const val PAGE_PAD_TOP = 14
 private const val PAGE_PAD_BOTTOM = 24
 private const val GRID_GAP_H = GridMath.GAP_H
 private const val GRID_GAP_V = GridMath.GAP_V
+
+/** 随机推荐浮层打开时底层库界面的高斯模糊半径（与抽屉浮出时的 14dp 一致）。 */
+private const val RANDOM_BLUR_DP = 14
 
 /** SharedPreferences(yuzuki_ui) 里记录库页视图形态的键。 */
 private const val KEY_LIBRARY_VIEW = "library_view"
@@ -366,8 +372,23 @@ fun LibraryScreen(
         },
     )
 
-    Column(modifier = modifier.fillMaxSize()) {
-        LibraryTopBar(
+    // 随机浮层的背景虚化进度：进入时渐入、退出时渐出（API 31+ 走 RenderEffect，旧系统由压暗层兜底）
+    val blurFraction by animateFloatAsState(
+        targetValue = if (LibraryState.randomMode) 1f else 0f,
+        animationSpec = tween(220),
+        label = "randomDeckBlur",
+    )
+    // 系统返回：随机浮层打开时先退出随机，而不是直接退出页面
+    BackHandler(enabled = LibraryState.randomMode) { exitRandomMode() }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        // 底层库界面保持原位渲染，只在随机浮层打开时整体虚化（不再换成一块全黑的新界面）
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .blur(radius = RANDOM_BLUR_DP.dp * blurFraction),
+        ) {
+            LibraryTopBar(
             searchText = searchText,
             onSearchChange = { searchText = it },
             total = vm.total,
@@ -382,7 +403,7 @@ fun LibraryScreen(
                 side = pullSide,
                 reveal = { pullReveal },
                 thresholdPx = triggerPx,
-                exitRandomHint = LibraryState.randomMode,
+                exitRandomHint = false,
                 holdRemaining = { holdSec },
                 holdTotalSec = interaction.exitRandomHoldSeconds,
                 modifier = Modifier.align(Alignment.TopCenter),
@@ -390,8 +411,9 @@ fun LibraryScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .offset { IntOffset(0, pullReveal.roundToInt()) }
-                    .then(feedPull),
+                    // 随机浮层打开时底层只做背景：不再跟手位移、不再接下拉手势（手势归浮层）
+                    .offset { if (LibraryState.randomMode) IntOffset.Zero else IntOffset(0, pullReveal.roundToInt()) }
+                    .then(if (LibraryState.randomMode) Modifier else feedPull),
             ) {
                 when {
                     vm.error != null && vm.items.isEmpty() -> StateBox(
@@ -399,29 +421,6 @@ fun LibraryScreen(
                         modifier = Modifier.padding(horizontal = PAGE_PAD_H.dp).fillMaxWidth(),
                         onRetry = { vm.requestPage(reset = true, fingerprint = fingerprint) },
                     )
-                    // 随机模式：内容区中央一张放大的作品详情卡片，一次看一个作品；
-                    // 数据还没到位（刚进入 / 换一批）时先显示加载圈
-                    LibraryState.randomMode -> if (vm.items.isEmpty()) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(32.dp))
-                        }
-                    } else {
-                        RandomDeck(
-                            items = vm.items,
-                            cardBg = cardBg,
-                            metaBg = metaBg,
-                            genreBg = genreBg,
-                            actorBg = actorBg,
-                            controlBg = controlBg,
-                            onOpenWork = onOpenWork,
-                            onCond = { cond -> LibraryState.addCond(cond) },
-                            onExit = ::exitRandomMode,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
                     // 列表模式：一行一个作品，整片圆角容器 + 行间 1px 分隔
                     LibraryState.view == LibraryView.List -> Box(
                         modifier = Modifier
@@ -535,6 +534,52 @@ fun LibraryScreen(
                         .align(Alignment.TopCenter)
                         .offset { IntOffset(0, pullReveal.roundToInt()) },
                 )
+            }
+        }
+        }
+
+        // 随机推荐浮层：伏在（已虚化的）库界面之上，卡片弹出展示作品详情
+        if (LibraryState.randomMode) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                // 压暗 + 拦截底层触摸（模糊在底层 Column 上，随 blurFraction 渐入）
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(Color.Black.copy(alpha = 0.45f * blurFraction))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                )
+                FeedPullHint(
+                    side = pullSide,
+                    reveal = { pullReveal },
+                    thresholdPx = triggerPx,
+                    exitRandomHint = true,
+                    holdRemaining = { holdSec },
+                    holdTotalSec = interaction.exitRandomHoldSeconds,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .offset { IntOffset(0, pullReveal.roundToInt()) }
+                        .then(feedPull),
+                ) {
+                    if (vm.items.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                        }
+                    } else {
+                        RandomDeck(
+                            items = vm.items,
+                            onOpenWork = onOpenWork,
+                            onExit = ::exitRandomMode,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
             }
         }
     }
