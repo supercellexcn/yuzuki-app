@@ -1,96 +1,45 @@
 package com.yuzuki.app.ui
 
-import com.yuzuki.app.data.Work
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 随机推荐卡片栈的纯逻辑：批次指纹（决定分页是否回到第 1 张）与触控尺寸约束。
- * 滑动方向 / 边界由 HorizontalPager 自身语义保证，单测不重复验证手势本体。
+ * 随机推荐浮层的纯逻辑：
+ * - 卡片覆盖搜索栏且上/左/右留白一致；底部给圆形按钮留位；每次请求 10 个；
+ * - 滑到已加载的最后一张（第 10、20… 张）再追加下一批；
+ * - 浮层打开时屏蔽库页 Tab 横滑 / 筛选侧栏手势 / 底层下拉；
+ * - 当前卡片序号跨 Tab 保留、换批或退出归零。
  */
 class RandomDeckSpecTest {
 
-    private fun work(rj: String) = Work(
-        id = 1L,
-        rjCode = rj,
-        title = "title-$rj",
-        circle = "circle",
-        releaseDate = "",
-        series = "",
-        salesCount = null,
-        playCount = 0,
-        fileCount = 0,
-        folderPath = "",
-        addedAt = "",
-        updatedAt = "",
-        coverUrl = "",
-        actors = emptyList(),
-        tags = emptyList(),
-    )
-
     @Test
-    fun `同一批数据指纹稳定`() {
-        val a = listOf(work("RJ001"), work("RJ002"), work("RJ003"))
-        assertEquals(RandomDeckSpec.batchKey(a), RandomDeckSpec.batchKey(a.toList()))
-    }
-
-    @Test
-    fun `换一批或顺序变化后指纹改变`() {
-        val a = listOf(work("RJ001"), work("RJ002"))
-        val b = listOf(work("RJ003"), work("RJ004"))
-        val reversed = a.reversed()
-        assertNotEquals(RandomDeckSpec.batchKey(a), RandomDeckSpec.batchKey(b))
-        // 头尾相同但顺序变了也要换 key，避免停在旧页
-        assertNotEquals(RandomDeckSpec.batchKey(a), RandomDeckSpec.batchKey(reversed))
-    }
-
-    @Test
-    fun `空列表指纹为空串`() {
-        assertEquals("", RandomDeckSpec.batchKey(emptyList()))
-    }
-
-    @Test
-    fun `退出按钮满足最小触控区且大卡片有宽度上限`() {
+    fun `卡片覆盖搜索栏且顶边距等于左右留白，每次请求10个`() {
         assertTrue(RandomDeckSpec.BACK_SIZE >= 48)
         assertTrue(RandomDeckSpec.CARD_MAX_WIDTH > RandomDeckSpec.CARD_PAD_H * 2)
-        // 卡片让开搜索栏、底部给按钮留位：三段互不重叠
-        assertEquals(
-            RandomDeckSpec.TOPBAR_H + RandomDeckSpec.CARD_TOP_GAP,
-            RandomDeckSpec.CARD_TOP_INSET,
-        )
+        // 顶边距 = 左右留白：卡片上移盖住搜索栏，距通知栏与左右边框一致
+        assertEquals(RandomDeckSpec.CARD_PAD_H, RandomDeckSpec.CARD_TOP_INSET)
+        // 底部按钮区：间距 + 按钮 + 底部间距
         assertEquals(
             RandomDeckSpec.EXIT_GAP + RandomDeckSpec.BACK_SIZE + RandomDeckSpec.EXIT_BOTTOM_PAD,
             RandomDeckSpec.EXIT_RESERVE,
         )
+        assertEquals(10, RandomDeckSpec.PAGE_SIZE)
     }
 
     @Test
-    fun `右滑切到下一个，左滑切到上一个，首张左滑与末张右滑无效`() {
-        val n = 3
-        // 普通 HorizontalPager：手指右滑 = 页码 -1，左滑 = 页码 +1；到边界就停在原页
-        fun swipe(index: Int, pageDelta: Int): Int {
-            val page = RandomDeckSpec.pageForIndex(index, n)
-            val target = (page + pageDelta).coerceIn(0, n - 1)
-            return RandomDeckSpec.indexForPage(target, n)
-        }
-        // 第 1 张：右滑 → 第 2 张；左滑 → 原地（无效）
-        assertEquals(1, swipe(0, -1))
-        assertEquals(0, swipe(0, +1))
-        // 中间：右滑下一个，左滑上一个
-        assertEquals(2, swipe(1, -1))
-        assertEquals(0, swipe(1, +1))
-        // 最后一张：右滑 → 原地（无效）；左滑 → 上一个
-        assertEquals(2, swipe(2, -1))
-        assertEquals(1, swipe(2, +1))
-        // 页码 ↔ 下标互逆
-        for (i in 0 until n) {
-            assertEquals(i, RandomDeckSpec.indexForPage(RandomDeckSpec.pageForIndex(i, n), n))
-        }
-        // 空列表防御
-        assertEquals(0, RandomDeckSpec.pageForIndex(0, 0))
-        assertEquals(0, RandomDeckSpec.indexForPage(0, 0))
+    fun `滑到已加载的最后一张才追加下一批10个`() {
+        // 首批 10 个：第 9 张（下标 8）不请求，第 10 张（下标 9）触发
+        assertTrue(!RandomDeckSpec.shouldLoadMoreRandom(currentIndex = 8, loadedCount = 10, loading = false, endReached = false))
+        assertTrue(RandomDeckSpec.shouldLoadMoreRandom(currentIndex = 9, loadedCount = 10, loading = false, endReached = false))
+        // 追加到 20 个后：回到第 10 张不再触发，第 20 张（下标 19）才再请求
+        assertTrue(!RandomDeckSpec.shouldLoadMoreRandom(currentIndex = 9, loadedCount = 20, loading = false, endReached = false))
+        assertTrue(!RandomDeckSpec.shouldLoadMoreRandom(currentIndex = 18, loadedCount = 20, loading = false, endReached = false))
+        assertTrue(RandomDeckSpec.shouldLoadMoreRandom(currentIndex = 19, loadedCount = 20, loading = false, endReached = false))
+        // 正在请求 / 已抽干 / 空列表都不重复请求
+        assertTrue(!RandomDeckSpec.shouldLoadMoreRandom(currentIndex = 9, loadedCount = 10, loading = true, endReached = false))
+        assertTrue(!RandomDeckSpec.shouldLoadMoreRandom(currentIndex = 9, loadedCount = 10, loading = false, endReached = true))
+        assertTrue(!RandomDeckSpec.shouldLoadMoreRandom(currentIndex = 0, loadedCount = 0, loading = false, endReached = false))
     }
 
     @Test
@@ -115,7 +64,7 @@ class RandomDeckSpecTest {
         assertEquals(0, LibraryState.randomIndex)
         LibraryState.updateRandomIndex(3)
         assertEquals(3, LibraryState.randomIndex)
-        // 同一次随机里再记序号不会被重置
+        // 同一次随机里（含追加下一批 10 个）再记序号不会被重置
         LibraryState.updateRandomIndex(5)
         assertEquals(5, LibraryState.randomIndex)
         // 换一批（已处于随机模式时再拉一次）回到第 1 张

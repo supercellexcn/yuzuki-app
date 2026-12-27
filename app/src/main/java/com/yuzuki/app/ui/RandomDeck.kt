@@ -48,14 +48,11 @@ object RandomDeckSpec {
     /** 卡片宽度上限（dp）：手机上占满内容宽度，平板上不至于拉得过大。 */
     const val CARD_MAX_WIDTH = 520
 
-    /** 库页搜索栏高度（56dp 栏 + 1dp 分割线）：卡片从它下方开始，搜索栏留在浮层后面被模糊覆盖。 */
-    const val TOPBAR_H = 57
-
-    /** 搜索栏底边到卡片顶边的间隙（dp）。 */
-    const val CARD_TOP_GAP = 8
-
-    /** 卡片顶边到库页顶部的距离（dp）。 */
-    const val CARD_TOP_INSET = TOPBAR_H + CARD_TOP_GAP
+    /**
+     * 卡片顶边到库页顶部（状态栏下方）的距离（dp）= 左右留白：
+     * 卡片直接盖住搜索栏，上边距与左右边距一致。
+     */
+    const val CARD_TOP_INSET = CARD_PAD_H
 
     /** 圆形退出按钮直径（dp，≥48dp 触控区）。 */
     const val BACK_SIZE = 56
@@ -72,27 +69,22 @@ object RandomDeckSpec {
     /** 卡片下方为圆形按钮预留的总高度（dp）：间距 + 按钮 + 底部间距。 */
     const val EXIT_RESERVE = EXIT_GAP + BACK_SIZE + EXIT_BOTTOM_PAD
 
+    /** 每次随机请求的作品数：进入随机取 10 个，滑到当前最后一张（第 10 / 20… 张）再取 10 个。 */
+    const val PAGE_SIZE = 10
+
     /** 卡片圆角（dp），复用全局卡片圆角令牌 [YuzukiRadius.Card]。 */
     val CARD_RADIUS: Int = YuzukiRadius.Card.value.toInt()
 
     /**
-     * 批次指纹：作品顺序 / 集合变了就换 key，分页状态重建回第 1 张。
-     * 同一批数据（甚至重新组合）指纹稳定，停留在当前卡片不被打断。
+     * 随机模式下是否该追加下一批 10 个：
+     * 停在已加载的最后一张（第 10、20… 张）且当前没在请求、也没有抽干时触发。
      */
-    fun batchKey(items: List<Work>): String =
-        if (items.isEmpty()) "" else items.joinToString(",") { it.rjCode }
-
-    /** 作品下标（0 = 第 1 个推荐）→ Pager 页码：反向对应，使右滑 = 下一个、左滑 = 上一个。 */
-    fun pageForIndex(index: Int, count: Int): Int {
-        if (count <= 0) return 0
-        return count - 1 - index.coerceIn(0, count - 1)
-    }
-
-    /** Pager 页码 → 作品下标（0 = 第 1 个推荐）。 */
-    fun indexForPage(page: Int, count: Int): Int {
-        if (count <= 0) return 0
-        return (count - 1 - page).coerceIn(0, count - 1)
-    }
+    fun shouldLoadMoreRandom(
+        currentIndex: Int,
+        loadedCount: Int,
+        loading: Boolean,
+        endReached: Boolean,
+    ): Boolean = !loading && !endReached && loadedCount > 0 && currentIndex >= loadedCount - 1
 
     /** 库页随机浮层打开时，外层 Tab Pager 的横滑必须关闭（横滑归随机卡片切上一个/下一个）。 */
     fun tabPagerScrollEnabled(randomMode: Boolean, onLibraryTab: Boolean): Boolean =
@@ -107,19 +99,19 @@ object RandomDeckSpec {
 }
 
 /**
- * 随机推荐浮层内容：库界面之上的一张弹出大卡片（右侧示意图），卡片里就是详情界面（[WorkDetailScreen]
+ * 随机推荐浮层内容：库界面之上的一张弹出大卡片，卡片里就是详情界面（[WorkDetailScreen]
  * 的随机卡片形态），从上到下依次是：
- * ① 通栏正方形大封面（宽度 = 卡片宽） → ② 作品信息 → ③ 文件列表；不含相关推荐。
+ * ① 通栏正方形大封面（固定不动，宽 = 卡片宽） → ② 作品信息 → ③ 文件列表；不含相关推荐。
+ * 信息与文件在封面下方滚动，上滑时从封面底下穿过并被不透明封面挡住。
  * 底层库页（含搜索栏）的虚化与压暗由 `LibraryScreen` 负责。
  *
- * - 整个浮层区域（不只是卡片本身）都是横向分页区：普通 `HorizontalPager` 把作品顺序反过来排
- *   （页码 p ↔ 作品下标 count-1-p），从而做到：**右滑 = 下一个推荐，左滑 = 上一个**；
- *   第 1 张继续左滑 / 末张继续右滑都由 Pager 边界自然吸收（无动作）。
- * - 库页原有的横滑（切底部 Tab、左边缘拉筛选侧栏）在浮层打开时全部禁用，
- *   横向手势只用于切随机推荐；浮层内也没有任何下拉手势。
- * - 卡片下方固定居中的 56dp 圆形返回按钮退出随机（唯一出口，另有系统返回）。
+ * - 整个浮层区域（不只是卡片本身）都是横向分页区：普通 `HorizontalPager`（页码 = 作品下标），
+ *   **左滑 = 下一个推荐，右滑 = 上一个**；第 1 张右滑 / 当前已加载的最后一张左滑前会由上层追加下一批，
+ *   抽干后边界自然吸收。
+ * - 库页原有的横滑（切底部 Tab、左边缘拉筛选侧栏）在浮层打开时全部禁用；
+ *   浮层内没有任何下拉手势，唯一出口是卡片下方的 56dp 圆形返回按钮（另有系统返回）。
  * - 当前是第几张记在 [LibraryState.randomIndex]：切到别的 Tab 再回来仍停在原卡片。
- * - 换一批 / 条件变化时按 [RandomDeckSpec.batchKey] 重置回第 1 张；进场自下向上弹出。
+ * - 进入随机 / 换一批（[LibraryState.randomEpoch] 变化）时分页重建回第 1 张；进场自下向上弹出。
  */
 @Composable
 fun RandomDeck(
@@ -142,24 +134,19 @@ fun RandomDeck(
         label = "randomDeckEnter",
     )
 
-    val batchKey = remember(items) { RandomDeckSpec.batchKey(items) }
-
     Box(modifier = modifier.fillMaxSize()) {
-        key(batchKey) {
+        // 以随机批次号重置分页：进入随机 / 换一批回到第 1 张；
+        // 滑到末尾追加 10 个（items 变长）不会重建分页，当前卡片不跳。
+        key(LibraryState.randomEpoch) {
             val count = items.size
-            // 页码与作品下标反向对应：p = count-1-index。
-            // 普通 Pager 里「手指左滑 = 页码 +1」，映射后就是作品下标 -1（上一个）；
-            // 「手指右滑 = 页码 -1」映射后是作品下标 +1（下一个）。
-            // 第 1 张（index=0）落在最右一页，继续左滑无页可去（无效）；末张同理右滑无效。
-            val startIndex = LibraryState.randomIndex.coerceIn(0, (count - 1).coerceAtLeast(0))
-            val pagerState = rememberPagerState(
-                initialPage = RandomDeckSpec.pageForIndex(startIndex, count),
-                pageCount = { items.size },
-            )
+            val startPage = LibraryState.randomIndex.coerceIn(0, (count - 1).coerceAtLeast(0))
+            val pagerState = rememberPagerState(initialPage = startPage, pageCount = { items.size })
             // 记住当前是第几张：切走 Tab 回来（组合重建）从同一张继续
-            LaunchedEffect(pagerState, count) {
+            LaunchedEffect(pagerState) {
                 snapshotFlow { pagerState.currentPage }.distinctUntilChanged().collect { page ->
-                    if (count > 0) LibraryState.updateRandomIndex(RandomDeckSpec.indexForPage(page, count))
+                    if (items.isNotEmpty()) {
+                        LibraryState.updateRandomIndex(page.coerceIn(0, items.size - 1))
+                    }
                 }
             }
             HorizontalPager(
@@ -177,7 +164,7 @@ fun RandomDeck(
                         scaleY = 0.94f + 0.06f * p
                     },
             ) { page ->
-                val work = items.getOrNull(RandomDeckSpec.indexForPage(page, count)) ?: return@HorizontalPager
+                val work = items.getOrNull(page) ?: return@HorizontalPager
                 // 每个作品独立滚动状态：左右切页 / 切 Tab 回来按作品保留
                 val listState = remember(work.rjCode) { LazyListState() }
                 Column(
@@ -186,7 +173,7 @@ fun RandomDeck(
                         .padding(
                             start = RandomDeckSpec.CARD_PAD_H.dp,
                             end = RandomDeckSpec.CARD_PAD_H.dp,
-                            // 顶边让开库页搜索栏：搜索栏留在浮层后面被模糊覆盖
+                            // 顶边距与左右一致：卡片上移直接盖住搜索栏
                             top = RandomDeckSpec.CARD_TOP_INSET.dp,
                             // 底部给圆形退出按钮留位置（卡片不盖住按钮）
                             bottom = RandomDeckSpec.EXIT_RESERVE.dp,

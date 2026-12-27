@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -248,53 +247,89 @@ fun WorkDetailScreen(
             return@Column
         }
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            // .content padding: 14px 20px 24px；.player-view gap: 16
-            // 随机卡片形态：封面通栏贴卡片边缘，横向内距改由各内容块自己带
-            contentPadding = if (randomCard) {
-                PaddingValues(bottom = 24.dp)
-            } else {
-                PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp)
-            },
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (randomCard) {
-                // ① 大封面：正方形，宽度 = 卡片宽
-                item(key = "cover") {
-                    WorkCover(
-                        work = work,
-                        coverUrl = AppContainer.api.coverUrl(rj),
-                        favored = fav,
-                        onToggleWorkFav = { scope.launch { FavoritesState.toggleWorkWithToast(rj) } },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .background(Color(0xFF0D0F12)),
-                    )
-                }
+        if (randomCard) {
+            val onToggleFav: (String, String, String) -> Unit = { type, value, extra ->
+                scope.launch { FavoritesState.toggleWithToast(type, value, extra) }
             }
-
-            item(key = "header") {
-                val onToggleFav: (String, String, String) -> Unit = { type, value, extra ->
-                    scope.launch { FavoritesState.toggleWithToast(type, value, extra) }
+            val onCond: (FilterCond) -> Unit = { cond ->
+                LibraryState.addCond(cond)
+                onOpenLibrary()
+            }
+            // 随机卡片：大封面固定在卡片顶部不动（正方形，宽 = 卡片宽）；
+            // LazyColumn 铺满整卡并把首项留出封面高度，信息与文件在封面下面滚动，
+            // 上滑时内容从封面底下穿过去、被不透明的封面挡住。
+            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val coverHeight = maxWidth
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = coverHeight, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    item(key = "header") {
+                        // ② 作品信息：复用详情页信息块
+                        HeaderInfo(
+                            work = work,
+                            actorBg = actorBg,
+                            genreBg = genreBg,
+                            onCond = onCond,
+                            onToggleFav = onToggleFav,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        )
+                    }
+                    item(key = "files_title") {
+                        Box(Modifier.padding(horizontal = 16.dp)) { WebSectionTitle("文件（${files.size}）") }
+                    }
+                    item(key = "files") {
+                        Box(Modifier.padding(horizontal = 16.dp)) {
+                            FileListBlock(
+                                files = files,
+                                expanded = expanded,
+                                playingId = playState.current?.file?.id,
+                                filelistBg = filelistBg,
+                                accent = accent,
+                                onToggleDir = { dir ->
+                                    expanded = if (expanded.contains(dir)) expanded - dir else expanded + dir
+                                },
+                                onOpenImage = { file ->
+                                    // 只在「被点图片的同一目录」内左右切换（web openImage）
+                                    val list = images.filter { it.dirOf() == file.dirOf() }
+                                    viewerFiles = list
+                                    viewerIndex = list.indexOfFirst { it.id == file.id }.coerceAtLeast(0)
+                                },
+                                onPlayFile = { file, iconCenter ->
+                                    // 不再立刻跳播放器页：小图标先落到导航栏的播放器图标里消失，
+                                    // 落地那一刻（PlayFlyLayer 的回调里）才真正开播。
+                                    PlayFly.launch(iconCenter, kindIcon(file.kind)) {
+                                        PlaybackController.play(rj, file, work, queue)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    // 随机卡片不显示「相关推荐」：只保留 封面 / 信息 / 文件
                 }
-                val onCond: (FilterCond) -> Unit = { cond ->
-                    LibraryState.addCond(cond)
-                    onOpenLibrary()
-                }
-                if (randomCard) {
-                    // ② 作品信息：复用详情页信息块
-                    HeaderInfo(
-                        work = work,
-                        actorBg = actorBg,
-                        genreBg = genreBg,
-                        onCond = onCond,
-                        onToggleFav = onToggleFav,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    )
-                } else {
+                // ① 大封面：固定压在最上层，滚动内容从它下面穿过并被挡住
+                WorkCover(
+                    work = work,
+                    coverUrl = AppContainer.api.coverUrl(rj),
+                    favored = fav,
+                    onToggleWorkFav = { scope.launch { FavoritesState.toggleWorkWithToast(rj) } },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(coverHeight)
+                        .background(Color(0xFF0D0F12)),
+                )
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                // .content padding: 14px 20px 24px；.player-view gap: 16
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                item(key = "header") {
                     HeaderCard(
                         work = work,
                         coverUrl = AppContainer.api.coverUrl(rj),
@@ -302,62 +337,62 @@ fun WorkDetailScreen(
                         actorBg = actorBg,
                         genreBg = genreBg,
                         onToggleWorkFav = { scope.launch { FavoritesState.toggleWorkWithToast(rj) } },
-                        onCond = onCond,
-                        onToggleFav = onToggleFav,
-                    )
-                }
-            }
-
-            // ③ 文件（随机卡片形态下信息块自带 16dp 横向内距）
-            val sectionPad = if (randomCard) Modifier.padding(horizontal = 16.dp) else Modifier
-            item(key = "files_title") { Box(sectionPad) { WebSectionTitle("文件（${files.size}）") } }
-
-            item(key = "files") {
-                Box(sectionPad) {
-                FileListBlock(
-                    files = files,
-                    expanded = expanded,
-                    playingId = playState.current?.file?.id,
-                    filelistBg = filelistBg,
-                    accent = accent,
-                    onToggleDir = { dir ->
-                        expanded = if (expanded.contains(dir)) expanded - dir else expanded + dir
-                    },
-                    onOpenImage = { file ->
-                        // 只在「被点图片的同一目录」内左右切换（web openImage）
-                        val list = images.filter { it.dirOf() == file.dirOf() }
-                        viewerFiles = list
-                        viewerIndex = list.indexOfFirst { it.id == file.id }.coerceAtLeast(0)
-                    },
-                    onPlayFile = { file, iconCenter ->
-                        // 不再立刻跳播放器页：小图标先落到导航栏的播放器图标里消失，
-                        // 落地那一刻（PlayFlyLayer 的回调里）才真正开播。
-                        PlayFly.launch(iconCenter, kindIcon(file.kind)) {
-                            PlaybackController.play(rj, file, work, queue)
-                        }
-                    },
-                )
-                }
-            }
-
-            // 随机推荐卡片不显示「相关推荐」：避免与左右滑切推荐抢横向手势，也少一层无关内容
-            if (!randomCard && AppContainer.settings.current.recommendationEnabled) {
-                item(key = "rec_title") { WebSectionTitle("相关推荐") }
-                item(key = "rec") {
-                    RecBlock(
-                        works = recommendations,
-                        loading = recLoading,
-                        cardWidth = AppContainer.settings.current.cardWidth.dp,
-                        onOpen = onOpenWork,
                         onCond = { cond ->
                             LibraryState.addCond(cond)
                             onOpenLibrary()
                         },
-                        cardBg = panelBg,
-                        metaBg = WebColors.cardMeta(nav),
-                        genreBg = genreBg,
-                        actorBg = actorBg,
+                        onToggleFav = { type, value, extra ->
+                            scope.launch { FavoritesState.toggleWithToast(type, value, extra) }
+                        },
                     )
+                }
+
+                item(key = "files_title") { WebSectionTitle("文件（${files.size}）") }
+
+                item(key = "files") {
+                    FileListBlock(
+                        files = files,
+                        expanded = expanded,
+                        playingId = playState.current?.file?.id,
+                        filelistBg = filelistBg,
+                        accent = accent,
+                        onToggleDir = { dir ->
+                            expanded = if (expanded.contains(dir)) expanded - dir else expanded + dir
+                        },
+                        onOpenImage = { file ->
+                            // 只在「被点图片的同一目录」内左右切换（web openImage）
+                            val list = images.filter { it.dirOf() == file.dirOf() }
+                            viewerFiles = list
+                            viewerIndex = list.indexOfFirst { it.id == file.id }.coerceAtLeast(0)
+                        },
+                        onPlayFile = { file, iconCenter ->
+                            // 不再立刻跳播放器页：小图标先落到导航栏的播放器图标里消失，
+                            // 落地那一刻（PlayFlyLayer 的回调里）才真正开播。
+                            PlayFly.launch(iconCenter, kindIcon(file.kind)) {
+                                PlaybackController.play(rj, file, work, queue)
+                            }
+                        },
+                    )
+                }
+
+                if (AppContainer.settings.current.recommendationEnabled) {
+                    item(key = "rec_title") { WebSectionTitle("相关推荐") }
+                    item(key = "rec") {
+                        RecBlock(
+                            works = recommendations,
+                            loading = recLoading,
+                            cardWidth = AppContainer.settings.current.cardWidth.dp,
+                            onOpen = onOpenWork,
+                            onCond = { cond ->
+                                LibraryState.addCond(cond)
+                                onOpenLibrary()
+                            },
+                            cardBg = panelBg,
+                            metaBg = WebColors.cardMeta(nav),
+                            genreBg = genreBg,
+                            actorBg = actorBg,
+                        )
+                    }
                 }
             }
         }

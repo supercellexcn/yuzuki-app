@@ -100,9 +100,10 @@ class LibraryListViewModel : ViewModel() {
             if (reset) error = null
             loadMoreError = null
             try {
-                val result = if (LibraryState.randomMode) {
-                    val size = PagingLogic.pageSize(AppContainer.settings.current.pageSize)
-                    AppContainer.api.randomWorks(LibraryState.query, LibraryState.conds, size * 3)
+                // 随机模式：进入 / 换一批只取 10 个；滑到当前最后一张（第 10、20…张）再取下一批 10 个
+                val random = LibraryState.randomMode
+                val result = if (random) {
+                    AppContainer.api.randomWorks(LibraryState.query, LibraryState.conds, RandomDeckSpec.PAGE_SIZE)
                         .map { WorksResponse(it, it.size, 1, it.size) }
                 } else {
                     val size = PagingLogic.pageSize(AppContainer.settings.current.pageSize)
@@ -118,19 +119,36 @@ class LibraryListViewModel : ViewModel() {
                 if (gen != generation) return@launch
                 result.fold(
                     onSuccess = { response ->
-                        // 按 rj 去重：排序键相同（added_at 并列）时跨页可能重复
-                        items = if (reset || LibraryState.randomMode) {
-                            response.items
+                        if (random) {
+                            val incoming = response.items
+                            if (reset) {
+                                items = incoming
+                                endReached = incoming.isEmpty()
+                            } else {
+                                // 后端公平随机一轮内不重复；跨轮重抽可能与已展示重复，按 rj 去重
+                                val seen = items.mapTo(HashSet()) { it.rjCode }
+                                val fresh = incoming.filter { seen.add(it.rjCode) }
+                                items = items + fresh
+                                // 请求为空 / 全是重复（本轮已抽干）就停止继续翻页，避免原地反复请求
+                                endReached = incoming.isEmpty() || fresh.isEmpty()
+                            }
+                            total = items.size
+                            page = 1
                         } else {
-                            val seen = items.mapTo(HashSet()) { it.rjCode }
-                            items + response.items.filter { seen.add(it.rjCode) }
+                            // 按 rj 去重：排序键相同（added_at 并列）时跨页可能重复
+                            items = if (reset) {
+                                response.items
+                            } else {
+                                val seen = items.mapTo(HashSet()) { it.rjCode }
+                                items + response.items.filter { seen.add(it.rjCode) }
+                            }
+                            total = response.total
+                            page = response.page
+                            endReached = PagingLogic.endReached(
+                                items.size, response.total, response.items.size,
+                                response.pageSize.coerceAtLeast(1),
+                            )
                         }
-                        total = response.total
-                        page = response.page
-                        endReached = LibraryState.randomMode || PagingLogic.endReached(
-                            items.size, response.total, response.items.size,
-                            response.pageSize.coerceAtLeast(1),
-                        )
                         error = null
                         loadedFingerprint = fingerprint
                         // 数据到位后再置顶一次：冷启动时首帧还没有 item（沿用 9f951f3 的行为）

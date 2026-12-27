@@ -251,6 +251,33 @@ fun LibraryScreen(
         }
     }
 
+    // 随机模式分页：停在当前已加载的最后一张（第 10、20… 张）时，再请求下一批 10 个
+    LaunchedEffect(
+        LibraryState.randomMode,
+        LibraryState.randomIndex,
+        vm.items.size,
+        vm.loading,
+        vm.endReached,
+        vm.loadMoreError,
+    ) {
+        if (!LibraryState.randomMode) return@LaunchedEffect
+        if (vm.loadMoreError == null && RandomDeckSpec.shouldLoadMoreRandom(
+                currentIndex = LibraryState.randomIndex,
+                loadedCount = vm.items.size,
+                loading = vm.loading,
+                endReached = vm.endReached,
+            )
+        ) {
+            vm.requestPage(reset = false, fingerprint = fingerprint)
+        }
+    }
+    // 随机追加失败时轻提示一次，不自动重试（避免失败后原地反复请求）
+    LaunchedEffect(LibraryState.randomMode, vm.loadMoreError) {
+        if (LibraryState.randomMode && vm.loadMoreError != null) {
+            AppToast.show("加载更多随机推荐失败")
+        }
+    }
+
     // 返回主页时兜底恢复一次：滚动 state 一般会自行保留，这里防容器重建 / 索引被 clamp。
     // 只在进入页面执行，不能挂在 items.size 上 —— 否则翻页（50→100）会把用户拉回旧位置。
     LaunchedEffect(Unit) {
@@ -550,8 +577,18 @@ fun LibraryScreen(
                         ),
                 )
                 if (vm.items.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                    if (vm.error != null) {
+                        StateBox(
+                            message = vm.error ?: "加载失败",
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 32.dp, vertical = 120.dp),
+                            onRetry = { vm.requestPage(reset = true, fingerprint = fingerprint) },
+                        )
+                    } else {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                        }
                     }
                 } else {
                     RandomDeck(
