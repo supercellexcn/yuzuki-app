@@ -1,6 +1,8 @@
 package com.yuzuki.app.ui
 
+import com.yuzuki.app.data.FilterCond
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -64,6 +66,32 @@ class RandomDeckSpecTest {
         // 随机浮层内没有任何下拉交互：底层列表的下拉手势也一并关闭
         assertTrue(!RandomDeckSpec.libraryFeedPullEnabled(randomMode = true))
         assertTrue(RandomDeckSpec.libraryFeedPullEnabled(randomMode = false))
+    }
+
+    @Test
+    fun `库列表指纹只含常规条件，开关随机不触发库列表重置`() {
+        LibraryState.home()
+        fun seed() = RandomDeckSpec.libraryFingerprintSeed(
+            query = LibraryState.query,
+            sort = LibraryState.sort,
+            order = LibraryState.order,
+            conds = LibraryState.conds,
+        )
+        val normal = seed()
+        // 进入 / 换批 / 退出随机：库列表指纹必须不变（否则会清空列表、回顶、重新请求 → 闪一下）
+        LibraryState.pullRandom()
+        assertEquals(normal, seed())
+        LibraryState.pullRandom()
+        assertEquals(normal, seed())
+        LibraryState.exitRandom()
+        assertEquals(normal, seed())
+        // 真正的筛选条件变化仍会改变指纹
+        assertNotEquals(normal, RandomDeckSpec.libraryFingerprintSeed("测试", "added", "desc", emptyList()))
+        assertNotEquals(
+            normal,
+            RandomDeckSpec.libraryFingerprintSeed("", "added", "desc", listOf(FilterCond("tag", "耳语"))),
+        )
+        LibraryState.home()
     }
 
     @Test

@@ -88,6 +88,8 @@ fun RootScreen(
 
     // 库页数据 / 滚动状态放在 Pager 之外：翻到收藏 / 播放器 / 历史再回来时位置与已翻页的数据都还在。
     val libraryVm: LibraryListViewModel = viewModel()
+    // 随机推荐独立数据源：开关随机浮层不动 libraryVm 的数据 / 指纹 / 滚动位置
+    val randomVm: RandomDeckViewModel = viewModel()
     val libraryGridState = rememberLazyStaggeredGridState()
     val libraryListState = rememberLazyListState()
 
@@ -323,6 +325,7 @@ fun RootScreen(
                         MainTab.Library -> Box(Modifier.fillMaxSize().clipToBounds().statusBarsPadding()) {
                             LibraryScreen(
                                 vm = libraryVm,
+                                randomVm = randomVm,
                                 gridState = libraryGridState,
                                 listState = libraryListState,
                                 onOpenWork = { nav.go(Route.Work(it)) },

@@ -126,6 +126,7 @@ private const val KEY_LIBRARY_VIEW = "library_view"
 @Composable
 fun LibraryScreen(
     vm: LibraryListViewModel,
+    randomVm: RandomDeckViewModel,
     gridState: LazyStaggeredGridState,
     listState: LazyListState,
     onOpenWork: (String) -> Unit,
@@ -136,16 +137,18 @@ fun LibraryScreen(
     val uiPrefs = remember { context.getSharedPreferences("yuzuki_ui", Context.MODE_PRIVATE) }
     var searchText by remember { mutableStateOf(LibraryState.query) }
 
-    /** 条件指纹：只含会改变列表数据的条件；视图形态不改变数据，单独处理。 */
+    /**
+     * 条件指纹：只含会改变常规列表数据的条件（搜索 / 筛选 / 排序）；视图形态单独处理。
+     * 随机模式与随机批次号**不在这里**：随机推荐走独立的 [RandomDeckViewModel]，
+     * 开关随机浮层不触发库列表清空、重新请求或回顶，底层库页保持原样只做虚化。
+     */
     val fingerprint = ScrollRestore.fingerprint(
-        listOf(
-            LibraryState.query,
-            LibraryState.sort,
-            LibraryState.order,
-            LibraryState.randomMode.toString(),
-            // 随机批次号：「已随机」时再拉一次要换一批，条件没变也得重新请求
-            LibraryState.randomEpoch.toString(),
-        ) + LibraryState.conds.map { "${it.type}:${it.value}" },
+        RandomDeckSpec.libraryFingerprintSeed(
+            query = LibraryState.query,
+            sort = LibraryState.sort,
+            order = LibraryState.order,
+            conds = LibraryState.conds,
+        ),
     )
     val currentFingerprint by rememberUpdatedState(fingerprint)
 
@@ -182,6 +185,16 @@ fun LibraryScreen(
         }
         vm.resetConditions()
         vm.requestPage(reset = true, fingerprint = fingerprint)
+    }
+
+    // 随机推荐独立数据源：进入随机 / 换批只重置 randomVm 并拉首批 10 个；
+    // 退出清空随机态。整个过程不触碰 vm（库列表数据、指纹、滚动位置都原样保留）。
+    LaunchedEffect(LibraryState.randomMode, LibraryState.randomEpoch) {
+        if (LibraryState.randomMode) {
+            randomVm.startBatch(LibraryState.randomEpoch, LibraryState.query, LibraryState.conds)
+        } else {
+            randomVm.clear()
+        }
     }
 
     // 视图形态（列表 / 详情 / 图片）记忆：与悬浮 M 键共用同一份状态
@@ -251,24 +264,24 @@ fun LibraryScreen(
         }
     }
 
-    // 随机模式分页：停在当前已加载的最后一张（第 10、20… 张）时，再请求下一批 10 个
+    // 随机模式分页：停在当前已加载的最后一张（第 10、20、30… 张）时，再请求下一批 10 个
     LaunchedEffect(
         LibraryState.randomMode,
         LibraryState.randomIndex,
-        vm.items.size,
-        vm.loading,
-        vm.endReached,
-        vm.loadMoreError,
+        randomVm.items.size,
+        randomVm.loading,
+        randomVm.endReached,
+        randomVm.loadMoreError,
     ) {
         if (!LibraryState.randomMode) return@LaunchedEffect
-        if (vm.loadMoreError == null && RandomDeckSpec.shouldLoadMoreRandom(
+        if (randomVm.loadMoreError == null && RandomDeckSpec.shouldLoadMoreRandom(
                 currentIndex = LibraryState.randomIndex,
-                loadedCount = vm.items.size,
-                loading = vm.loading,
-                endReached = vm.endReached,
+                loadedCount = randomVm.items.size,
+                loading = randomVm.loading,
+                endReached = randomVm.endReached,
             )
         ) {
-            vm.requestPage(reset = false, fingerprint = fingerprint)
+            randomVm.loadMore(LibraryState.randomEpoch, LibraryState.query, LibraryState.conds)
         }
     }
     // 返回主页时兜底恢复一次：滚动 state 一般会自行保留，这里防容器重建 / 索引被 clamp。
@@ -553,8 +566,8 @@ fun LibraryScreen(
         }
         }
 
-        // 随机推荐浮层：伏在（已虚化的）库界面之上，卡片弹出展示作品详情。
-        // 浮层内不再接管任何下拉手势：没有换一批 / 按住退出，出口只有圆形返回按钮（和系统返回）。
+        // 随机推荐浮层：伏在（已虚化的）库界面之上，数据来自独立的 randomVm。
+        // 浮层内没有任何下拉手势，出口是底部 × 按钮（另有系统返回）。
         if (LibraryState.randomMode) {
             Box(modifier = Modifier.fillMaxSize()) {
                 // 压暗 + 拦截底层触摸（模糊在底层 Column 上，随 blurFraction 渐入）
@@ -568,14 +581,16 @@ fun LibraryScreen(
                             onClick = {},
                         ),
                 )
-                if (vm.items.isEmpty()) {
-                    if (vm.error != null) {
+                if (randomVm.items.isEmpty()) {
+                    if (randomVm.error != null) {
                         StateBox(
-                            message = vm.error ?: "加载失败",
+                            message = randomVm.error ?: "加载失败",
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = 32.dp, vertical = 120.dp),
-                            onRetry = { vm.requestPage(reset = true, fingerprint = fingerprint) },
+                            onRetry = {
+                                randomVm.retry(LibraryState.randomEpoch, LibraryState.query, LibraryState.conds)
+                            },
                         )
                     } else {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -584,14 +599,12 @@ fun LibraryScreen(
                     }
                 } else {
                     RandomDeck(
-                        items = vm.items,
+                        items = randomVm.items,
                         onOpenWork = onOpenWork,
                         onExit = ::exitRandomMode,
-                        hasMore = !vm.endReached,
+                        hasMore = !randomVm.endReached,
                         onLoadMore = {
-                            if (!vm.loading && !vm.endReached) {
-                                vm.requestPage(reset = false, fingerprint = fingerprint)
-                            }
+                            randomVm.loadMore(LibraryState.randomEpoch, LibraryState.query, LibraryState.conds)
                         },
                         modifier = Modifier.fillMaxSize(),
                     )

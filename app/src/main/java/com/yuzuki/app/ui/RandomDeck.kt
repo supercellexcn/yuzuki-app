@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yuzuki.app.data.FilterCond
 import com.yuzuki.app.data.Work
 import com.yuzuki.app.ui.theme.LocalAppearance
 import com.yuzuki.app.ui.theme.ShapeTag
@@ -112,6 +113,17 @@ object RandomDeckSpec {
 
     /** 库页顶部下拉（左半屏切展示形态 / 右半屏进入随机）只在常规列表生效。 */
     fun libraryFeedPullEnabled(randomMode: Boolean): Boolean = !randomMode
+
+    /**
+     * 库页常规列表的条件指纹原料：只含搜索 / 筛选 / 排序，**不含随机模式与随机批次号**。
+     * 随机推荐已拆到独立的 [RandomDeckViewModel]，开关浮层不再触发库列表重置、重新请求或回顶。
+     */
+    fun libraryFingerprintSeed(
+        query: String,
+        sort: String,
+        order: String,
+        conds: List<FilterCond>,
+    ): List<String> = listOf(query, sort, order) + conds.map { "${it.type}:${it.value}" }
 }
 
 /**
