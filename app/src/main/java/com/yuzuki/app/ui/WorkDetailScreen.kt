@@ -72,6 +72,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -81,6 +82,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -255,6 +257,13 @@ fun WorkDetailScreen(
                 LibraryState.addCond(cond)
                 onOpenLibrary()
             }
+            // 双击随机卡片（大封面 / 作品信息区）收藏或取消收藏：震动反馈 + 左上角星标状态即时切换；
+            // 不弹 toast，避免挡住底部「上一个 / × / 下一个」控件。
+            val haptic = LocalHapticFeedback.current
+            val onDoubleTapFavorite: () -> Unit = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                scope.launch { FavoritesState.toggleWork(rj) }
+            }
             // 随机卡片：大封面固定在卡片顶部不动（正方形，宽 = 卡片宽）；
             // LazyColumn 铺满整卡并把首项留出封面高度，信息与文件在封面下面滚动，
             // 上滑时内容从封面底下穿过去、被不透明的封面挡住。
@@ -267,14 +276,19 @@ fun WorkDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     item(key = "header") {
-                        // ② 作品信息：复用详情页信息块
+                        // ② 作品信息：复用详情页信息块（双击空白处同样可收藏 / 取消收藏）
                         HeaderInfo(
                             work = work,
                             actorBg = actorBg,
                             genreBg = genreBg,
                             onCond = onCond,
                             onToggleFav = onToggleFav,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .pointerInput(rj) {
+                                    detectTapGestures(onDoubleTap = { onDoubleTapFavorite() })
+                                }
+                                .padding(horizontal = 16.dp),
                         )
                     }
                     item(key = "files_title") {
@@ -309,13 +323,16 @@ fun WorkDetailScreen(
                     }
                     // 随机卡片不显示「相关推荐」：只保留 封面 / 信息 / 文件
                 }
-                // ① 大封面：固定压在最上层，滚动内容从它下面穿过并被挡住
+                // ① 大封面：固定压在最上层，滚动内容从它下面穿过并被挡住；双击封面收藏 / 取消收藏
                 WorkCover(
                     work = work,
                     coverUrl = AppContainer.api.coverUrl(rj),
                     favored = fav,
                     onToggleWorkFav = { scope.launch { FavoritesState.toggleWorkWithToast(rj) } },
                     modifier = Modifier
+                        .pointerInput(rj) {
+                            detectTapGestures(onDoubleTap = { onDoubleTapFavorite() })
+                        }
                         .fillMaxWidth()
                         .height(coverHeight)
                         .background(Color(0xFF0D0F12)),
