@@ -1618,6 +1618,10 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   `reverseLayout = true` 保持贴底向上排），并按 `(类型, 是否输入)` 重建滚动状态；④ 库页右滑起手防抖
   `startSlop` 由 16dp 降到 8dp（保留方向判定 `sumX > absYAcc × 1.5`）；⑤ 标签胶囊配色区分度加大：
   未选中 `#353C4B` 底 + `#4C566B` 描边 + `#F3F5F9` 字 / `#AEB7C6` 数量，选中为强调色实底 + onPrimary 字。
+  四改（0.2.48）：标签不再用统一列宽的网格（`fillMaxWidth` + `Adaptive(96dp)`），改为「内容多宽就多宽」的
+  流式排布：`rememberChipRows` 用 `TextMeasurer` 预量每个胶囊（名字按 SemiBold 量偏保守 + 数量 + 内距）
+  再交 `ChipPacking.greedy` 分行，`LazyColumn` 每项渲染一行 `Row`（可见行才组合，仍不卡）；长名超行宽时
+  胶囊 100% 行宽、文字省略号收尾；`OptionChip` 去掉 `fillMaxWidth`。
 
 ## 已知限制
 

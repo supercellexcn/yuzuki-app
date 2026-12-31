@@ -26,10 +26,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -54,9 +53,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -418,7 +420,12 @@ private fun FilterPanel(
     }
     val hasSelected = selectedValues.isNotEmpty()
     // 每个类型 / 输入态用独立的滚动状态：切换类型回到顶部，不把上一类的滚动位置带过来
-    val gridState = remember(type, q.isEmpty()) { LazyGridState() }
+    val listState = remember(type, q.isEmpty()) { LazyListState() }
+    // 标签按内容宽度排布：用 TextMeasurer 预量每个胶囊的宽度，交给 ChipPacking 贪心分行；
+    // 每行仍是懒加载的一行（LazyColumn 只组合可见行），既保持「内容多大就多大」，
+    // 又不会像 FlowRow 那样在切换类型时一次性组合全部标签造成卡顿。
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
 
     Column(
         modifier = modifier
@@ -428,7 +435,7 @@ private fun FilterPanel(
             .padding(10.dp),
     ) {
         if (q.isEmpty()) {
-            // 全部标签：懒加载网格（只组合可见项，切换类型不卡）；正常从上往下排
+            // 全部标签：懒加载（按行组合），正常从上往下排
             if (items.isEmpty()) {
                 Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     Text(
@@ -439,22 +446,33 @@ private fun FilterPanel(
                     )
                 }
             } else {
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Adaptive(minSize = ChipCellMin),
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    items(items) { item ->
-                        OptionChip(
-                            name = item.name,
-                            count = item.count,
-                            active = selectedValues.contains(item.name),
-                            accent = accent,
-                            onAccent = onAccent,
-                            onClick = { onToggle(item.name) },
-                        )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    val rowMaxPx = with(density) { maxWidth.roundToPx() }
+                    val rows = rememberChipRows(items, rowMaxPx, measurer, density)
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(rows) { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                row.forEach { idx ->
+                                    val item = items[idx]
+                                    OptionChip(
+                                        name = item.name,
+                                        count = item.count,
+                                        active = selectedValues.contains(item.name),
+                                        accent = accent,
+                                        onAccent = onAccent,
+                                        onClick = { onToggle(item.name) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -470,23 +488,34 @@ private fun FilterPanel(
                     )
                 }
             } else {
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Adaptive(minSize = ChipCellMin),
-                    reverseLayout = true,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    items(matches) { item ->
-                        OptionChip(
-                            name = item.name,
-                            count = item.count,
-                            active = selectedValues.contains(item.name),
-                            accent = accent,
-                            onAccent = onAccent,
-                            onClick = { onToggle(item.name) },
-                        )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    val rowMaxPx = with(density) { maxWidth.roundToPx() }
+                    val rows = rememberChipRows(matches, rowMaxPx, measurer, density)
+                    LazyColumn(
+                        state = listState,
+                        reverseLayout = true,
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(rows) { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                row.forEach { idx ->
+                                    val item = matches[idx]
+                                    OptionChip(
+                                        name = item.name,
+                                        count = item.count,
+                                        active = selectedValues.contains(item.name),
+                                        accent = accent,
+                                        onAccent = onAccent,
+                                        onClick = { onToggle(item.name) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -570,7 +599,6 @@ private fun OptionChip(
 ) {
     Row(
         modifier = Modifier
-            .fillMaxWidth()
             .clip(ShapeItem)
             .background(if (active) accent else ChipBg)
             .border(1.dp, if (active) onAccent.copy(alpha = 0.55f) else ChipBorder, ShapeItem)
@@ -597,8 +625,40 @@ private fun OptionChip(
     }
 }
 
-/** 标签网格的最小列宽：328dp 内容区排 3 列（每格约 105dp），长名字省略号收尾。 */
-private val ChipCellMin = 96.dp
+/** 胶囊左右 padding（9dp × 2）与名字 / 数量之间的间距（5dp），测量宽度时要算进去。 */
+private val ChipPadH = 9.dp
+private val ChipInnerGap = 5.dp
+private val ChipRowGap = 6.dp
+
+/**
+ * 按实测内容宽度把标签贪心分行（纯测量 + [ChipPacking.greedy]，O(n)）。
+ * 名字按 **SemiBold** 量：选中态是粗体，量粗体更保守，未选中时胶囊只会略窄，不会撑破行宽。
+ * 单个标签超过整行宽度时按行宽封顶（OptionChip 内的省略号收尾）。
+ */
+@Composable
+private fun rememberChipRows(
+    items: List<CountItem>,
+    maxWidthPx: Int,
+    measurer: TextMeasurer,
+    density: Density,
+): List<List<Int>> {
+    val fontScale = density.fontScale
+    return remember(items, maxWidthPx, fontScale, density.density) {
+        if (items.isEmpty() || maxWidthPx <= 0) return@remember emptyList()
+        val extraPx = with(density) {
+            (ChipPadH * 2 + ChipInnerGap).roundToPx()
+        }
+        val nameStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        val countStyle = TextStyle(fontSize = 11.sp)
+        val widths = items.map { item ->
+            val nameW = measurer.measure(item.name, nameStyle, maxLines = 1).size.width
+            val countW = measurer.measure(item.count.toString(), countStyle, maxLines = 1).size.width
+            (nameW + countW + extraPx).coerceAtMost(maxWidthPx)
+        }
+        val gapPx = with(density) { ChipRowGap.roundToPx() }
+        ChipPacking.greedy(widths, maxWidthPx, gapPx)
+    }
+}
 
 /** 已选条件胶囊：点一下移除（与库页悬浮胶囊同一套视觉）。 */
 @Composable
