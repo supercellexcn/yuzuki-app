@@ -217,7 +217,8 @@ fun FullscreenPlayer(
                         modifier = Modifier
                             .size(side)
                             .clip(RoundedCornerShape(6.dp)),
-                        contentScale = ContentScale.Crop,
+                        // 完整显示封面，不裁剪；留白处透出背后的模糊底图
+                        contentScale = ContentScale.Fit,
                         placeholder = Color.Transparent,
                     )
                 }
