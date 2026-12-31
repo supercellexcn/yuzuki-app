@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -64,7 +63,6 @@ import com.yuzuki.app.data.FilterCond
 import com.yuzuki.app.ui.theme.LocalAppearance
 import com.yuzuki.app.ui.theme.ShapeContainer
 import com.yuzuki.app.ui.theme.ShapeItem
-import com.yuzuki.app.ui.theme.ShapePill
 import com.yuzuki.app.ui.theme.WebColors
 import kotlin.math.roundToInt
 
@@ -72,16 +70,14 @@ import kotlin.math.roundToInt
  * 左侧抽屉面板的几何（纯数值，JVM 单测直接断言，不依赖 Compose 运行时）。
  *
  * 2026-12-31 起侧滑界面从「贴底浮动圆组」改回**左侧抽屉面板**：
- * 面板宽 [PANEL_RATIO] × 屏宽（上限 [PANEL_MAX_DP]），右侧留一条压暗区可点按关闭；
+ * 面板宽 = 整屏宽（[PANEL_RATIO] = 100%）；向左拖或系统返回收起。
  * 面板内自上而下：账号 / 设置圆钮 → 已选条件 → 筛选卡片（标签列表 + 输入栏）→ 对话箭头 → 4 个类型圆钮。
  */
 internal object DrawerGeometry {
     /** 滑入 / 收起时手指位移换算成「全开」的基准宽度（占屏宽比例）。 */
     const val SWIPE_RATIO = 0.8f
-    /** 抽屉面板宽度占屏宽比例：右侧留一条压暗区，点它关闭抽屉。 */
-    const val PANEL_RATIO = 0.88f
-    /** 面板最大宽度：平板 / 横屏时不要拉得过宽。 */
-    const val PANEL_MAX_DP = 420f
+    /** 抽屉面板宽度占屏宽比例：100% 屏宽（2026-12-31 按用户反馈由 88% 改为整屏）。 */
+    const val PANEL_RATIO = 1f
     /** 圆钮直径：48dp 触控下限。 */
     const val CIRCLE_DP = 48f
     /** 圆内图标占圆径的比例。 */
@@ -93,9 +89,9 @@ internal object DrawerGeometry {
 
     fun swipeDp(screenWidthDp: Float): Float = screenWidthDp.coerceAtLeast(240f) * SWIPE_RATIO
 
-    /** 抽屉面板宽度：88% 屏宽，最大 420dp；极窄屏按 240dp 兜底。 */
+    /** 抽屉面板宽度：整屏宽（100% 屏宽），极窄屏按 240dp 兜底。 */
     fun panelWidthDp(screenWidthDp: Float): Float =
-        minOf(screenWidthDp.coerceAtLeast(240f) * PANEL_RATIO, PANEL_MAX_DP)
+        screenWidthDp.coerceAtLeast(240f) * PANEL_RATIO
 
     /**
      * 对话箭头（小三角）的水平中心：底部 4 个类型按钮等分整行，对准第 [activeIndex] 个槽位的中心。
@@ -121,8 +117,8 @@ private val SIDE_FILTERS = listOf(
 /** 输入栏右侧清空按钮的橙色。 */
 private val ClearOrange = Color(0xFFFF8A3D)
 
-/** 面板右侧两个圆角。 */
-private val PanelShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)
+/** 筛选卡片底色：对话箭头与卡片同色，看起来是卡片底边长出来的小三角。 */
+private val FilterCardBg = WebColors.control(1f)
 
 /** 面板顶部账号 / 设置圆钮直径。 */
 private val TopOrbSize = 48.dp
@@ -146,7 +142,7 @@ private fun filterTypeLabel(type: String): String =
  * 4. 卡片底边的小三角箭头：水平对准下方当前选中的类型按钮；
  * 5. 底部 4 个类型圆钮（社团 / 系列 / 声优 / 标签），当前类型高亮，已选数量角标。
  *
- * 手势与旧版一致：右滑拉出跟手、面板上向左拖收起、点右侧压暗区关闭、系统返回关闭。
+ * 手势与旧版一致：右滑拉出跟手、面板上向左拖收起、系统返回关闭（整屏宽已没有面板外空白）。
  * 点选标签后抽屉保持打开（顶部已选条件实时更新），方便连续多选。
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -201,7 +197,7 @@ fun SideDrawer(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            // 压暗层：只露在面板右侧（面板本身不透明），文字 / 图片不会和抽屉抢视线
+            // 压暗层：跟手渐入（整屏宽面板滑入时露在左侧），文字 / 图片不会和抽屉抢视线
             .background(Color.Black.copy(alpha = 0.45f * fraction))
             // 向左拖即收起，位移实时回传给 RootScreen
             .pointerInput(swipePx) {
@@ -216,7 +212,7 @@ fun SideDrawer(
                     onDragCancel = { onDragEnd(total) },
                 )
             }
-            // 点面板外的右侧空白关闭；面板自身消费点击（见下），不会误关
+            // 仍保留外层的点按关闭：面板自身消费点击，滑入动画未完成时点到露出的底层也不会穿透
             .pointerInput(Unit) {
                 detectTapGestures { onDismiss() }
             },
@@ -232,7 +228,6 @@ fun SideDrawer(
                     .align(Alignment.CenterStart)
                     .width(panelWidth)
                     .fillMaxHeight()
-                    .clip(PanelShape)
                     .background(panelSolid)
                     // 吃掉面板空白处的点击：避免冒泡到外层 detectTapGestures 把抽屉关掉
                     .clickable(
@@ -323,7 +318,8 @@ fun SideDrawer(
                             lineTo(size.width / 2f, size.height)
                             close()
                         }
-                        drawPath(p, accent)
+                        // 与上方筛选卡片同色：是卡片底边长出来、指向当前类型按钮的对话小三角
+                        drawPath(p, FilterCardBg)
                     }
                 }
 
@@ -334,7 +330,6 @@ fun SideDrawer(
                 ) {
                     SIDE_FILTERS.forEach { entry ->
                         val active = entry.type == activeType
-                        val count = selected.count { it.type == entry.type }
                         Box(
                             modifier = Modifier.weight(1f),
                             contentAlignment = Alignment.Center,
@@ -342,7 +337,6 @@ fun SideDrawer(
                             Orb(
                                 size = TypeOrbSize,
                                 active = active,
-                                badge = count,
                                 accent = accent,
                                 onAccent = onAccent,
                                 onClick = {
@@ -392,7 +386,7 @@ private fun FilterPanel(
     Column(
         modifier = modifier
             .clip(ShapeContainer)
-            .background(WebColors.control(1f))
+            .background(FilterCardBg)
             .border(1.dp, WebColors.Border, ShapeContainer)
             .padding(10.dp),
     ) {
@@ -594,8 +588,8 @@ private fun SelectedCondChip(text: String, onClick: () -> Unit) {
 }
 
 /**
- * 圆钮：**只有图标、绝对居中**。当前选中时强调色实底（onAccent 图标），否则深底 + 描边。
- * 右上角显示已选数量角标（画在裁剪层之外，不会被圆裁掉）。
+ * 圆钮：**只有图标、绝对居中**，角上不放任何角标（2026-12-31 按用户反馈去掉右上角小角标）。
+ * 当前选中时强调色实底（onAccent 图标），否则深底 + 描边。
  */
 @Composable
 private fun Orb(
@@ -604,7 +598,6 @@ private fun Orb(
     onAccent: Color,
     onClick: () -> Unit,
     active: Boolean = false,
-    badge: Int = 0,
     icon: @Composable (Color, Modifier) -> Unit,
 ) {
     val tint = if (active) onAccent else WebColors.Text
@@ -623,24 +616,6 @@ private fun Orb(
             contentAlignment = Alignment.Center,
         ) {
             icon(tint, Modifier.size(size * DrawerGeometry.ICON_RATIO))
-        }
-        if (badge > 0) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 3.dp, y = (-3).dp)
-                    .height(16.dp)
-                    .background(if (active) onAccent else accent, ShapePill)
-                    .padding(horizontal = 5.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    badge.toString(),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (active) accent else onAccent,
-                )
-            }
         }
     }
 }
