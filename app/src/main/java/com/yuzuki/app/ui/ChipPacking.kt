@@ -95,7 +95,9 @@ object ChipPacking {
      * 详情页「类型」行的标签重排：可以改变标签顺序，求**行数最少**的排布。
      *
      * 与 [pack] 不同，本函数允许打乱输入顺序 —— 每行内按实测宽度从长到短排列
-     * （长标签在前、短标签填缝），行数相同再看各行剩余宽度平方和是否更均衡。
+     * （长标签在前、短标签填缝）。行数相同时**优先把靠前的行填满**：
+     * 先让第一行剩余宽度最小，再看第二行……（不采用「各行剩余相等」的均分方案，
+     * 否则两行都只用到一半，第一行右边会空出一大截，看起来像还能再放却没放）。
      * [firstRowExtra] 是首行行首被「类型」标签占掉的宽度（含标签后的间距），
      * 第一行容量相应变小，其余行仍是整行容量。
      *
@@ -121,7 +123,7 @@ object ChipPacking {
 
         val best = ArrayList<ArrayList<Int>>()
         var bestRows = Int.MAX_VALUE
-        var bestCost = Long.MAX_VALUE
+        var bestRest: List<Int> = emptyList()
         val current = ArrayList<ArrayList<Int>>()
 
         fun rowWidth(row: List<Int>, first: Boolean): Int {
@@ -137,16 +139,43 @@ object ChipPacking {
         fun search(index: Int) {
             if (current.size > bestRows) return
             if (index == widths.size) {
-                var cost = 0L
-                current.forEachIndexed { r, row ->
-                    val rest = (maxWidth - rowWidth(row, r == 0)).toLong()
-                    cost += rest * rest
+                // 同一组行可以任意换顺序展示：挑「放得进首行容量且最满」的一行当第一行，
+                // 其余行按宽度从大到小排（让靠前的行尽量满）
+                val base = current.map { rowWidth(it, false) }
+                var first = -1
+                var firstUsed = Int.MIN_VALUE
+                for (i in current.indices) {
+                    val used = base[i] + extra
+                    if (used <= maxWidth && used > firstUsed) {
+                        first = i
+                        firstUsed = used
+                    }
                 }
-                if (current.size < bestRows || cost < bestCost) {
+                if (first < 0) first = 0
+                val order = ArrayList<Int>(current.size)
+                order.add(first)
+                current.indices
+                    .filter { it != first }
+                    .sortedWith(compareByDescending<Int> { base[it] }.thenBy { it })
+                    .forEach { order.add(it) }
+                val rests = order.map { r ->
+                    if (r == first) maxWidth - (base[r] + extra) else maxWidth - base[r]
+                }
+                // 行数优先；行数相同按剩余宽度字典序（第一行剩余最小者优先，依次往后）
+                var better = current.size < bestRows
+                if (!better && current.size == bestRows) {
+                    for (k in rests.indices) {
+                        if (rests[k] != bestRest[k]) {
+                            better = rests[k] < bestRest[k]
+                            break
+                        }
+                    }
+                }
+                if (better) {
                     bestRows = current.size
-                    bestCost = cost
+                    bestRest = rests
                     best.clear()
-                    current.forEach { best.add(ArrayList(it)) }
+                    order.forEach { best.add(ArrayList(current[it])) }
                 }
                 return
             }

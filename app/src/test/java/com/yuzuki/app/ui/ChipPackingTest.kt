@@ -119,6 +119,17 @@ class ChipPackingTest {
     }
 
     @Test
+    fun `行数相同时优先填满前面的行而不是各行均分`() {
+        // [50,50] + [40,40] 与 [50,40] + [50,40] 都是两行；
+        // 应选第一行更满的前者，而不是两行都空 10 的均分方案
+        val widths = listOf(50, 50, 40, 40)
+        val rows = ChipPacking.packOrdered(widths, maxWidth = 100, gap = 0)
+        assertEquals(2, rows.size)
+        assertEquals(listOf(0, 1), rows[0])
+        assertEquals(listOf(2, 3), rows[1])
+    }
+
+    @Test
     fun `超过精确上限时按宽度降序兜底且覆盖全部标签`() {
         val widths = List(10) { 10 + it * 4 }
         val rows = ChipPacking.packOrdered(widths, maxWidth = 100, gap = 2)

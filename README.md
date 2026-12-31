@@ -1577,11 +1577,13 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
 - `Work` 新增 `price: Int?`，解析后端已有 `price` 字段：`null` 不显示、`0` 显示「免费」、
   其余显示「%,d 日元」（与 web `formatPrice` 一致）。
 - 类型标签行改用 `PackedMetaRow`（自定义 `Layout`）：一次测量后调 `ChipPacking.packOrdered`，
-  求**行数最少**的排布（行数相同再让各行剩余宽度平方和最小），首行扣除「类型」标签宽度；
-  行内长标签在前、短标签在后填缝。≤8 个标签走精确解，更多时退回「宽度降序 + 顺序贪心」。
-- 验证：`:app:testDebugUnitTest` **221 例全过、0 失败**（新增 `ChipPacking` 5 例 + `ModelsTest` 1 例）；
-  `:app:assembleRelease` 通过，版本 `0.2.42`。产物 `yuzuki-0.2.42-1231-2037.apk` + `yuzuki-latest.apk`
-  已发布到 `//192.168.5.4/FileTemp`（sha256 `9f16daab…`，10 752 502 字节），
+  求**行数最少**的排布，首行扣除「类型」标签宽度；行内长标签在前、短标签在后填缝。
+  行数相同时**优先填满靠前的行**（第一行剩余宽度最小，其次第二行……；最初写成“各行剩余宽度
+  平方和最小”的均分方案，结果两行都只用一半、第一行右边空一大截，0.2.43 修正）。
+  ≤8 个标签走精确解，更多时退回「宽度降序 + 顺序贪心」。
+- 验证：`:app:testDebugUnitTest` **222 例全过、0 失败**（新增 `ChipPacking` 6 例 + `ModelsTest` 1 例）；
+  `:app:assembleRelease` 通过，版本 `0.2.43`。产物 `yuzuki-0.2.43-1231-2044.apk` + `yuzuki-latest.apk`
+  已发布到 `//192.168.5.4/FileTemp`（sha256 `54e8cfeb…`，10 752 502 字节），
   并 `adb install -r` 到 `192.168.5.12:40053`（Success；只安装，未启动、未做界面测试）。
 
 ## 已知限制
