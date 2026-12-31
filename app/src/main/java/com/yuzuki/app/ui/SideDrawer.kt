@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -90,6 +94,8 @@ internal object DrawerGeometry {
     const val GAP_DP = 12f
     /** 底部类型按钮个数：社团 / 系列 / 声优 / 标签。 */
     const val TYPE_COLUMNS = 4
+    /** 底部 4 个类型按钮的间距：按钮向中间收拢、间距小一点，方便单手操作。 */
+    const val TYPE_GAP_DP = 20f
 
     fun swipeDp(screenWidthDp: Float): Float = screenWidthDp.coerceAtLeast(240f) * SWIPE_RATIO
 
@@ -98,13 +104,22 @@ internal object DrawerGeometry {
         screenWidthDp.coerceAtLeast(240f) * PANEL_RATIO
 
     /**
-     * 对话箭头（小三角）的水平中心：底部 4 个类型按钮等分整行，对准第 [activeIndex] 个槽位的中心。
+     * 对话箭头（小三角）的水平中心：4 个类型按钮按 [circleDp] 直径 + [gapDp] 间距
+     * **整组居中**排在按钮行里，箭头对准第 [activeIndex] 个按钮的圆心。
      * @param rowWidthDp 按钮行的实际宽度（面板内容区宽度）
      */
-    fun arrowCenterDp(activeIndex: Int, rowWidthDp: Float, columns: Int = TYPE_COLUMNS): Float {
-        val safeColumns = columns.coerceAtLeast(1)
-        val i = activeIndex.coerceIn(0, safeColumns - 1)
-        return rowWidthDp.coerceAtLeast(0f) / safeColumns * (i + 0.5f)
+    fun arrowCenterDp(
+        activeIndex: Int,
+        rowWidthDp: Float,
+        columns: Int = TYPE_COLUMNS,
+        circleDp: Float = CIRCLE_DP,
+        gapDp: Float = TYPE_GAP_DP,
+    ): Float {
+        val n = columns.coerceAtLeast(1)
+        val i = activeIndex.coerceIn(0, n - 1)
+        val group = n * circleDp + (n - 1) * gapDp
+        val start = (rowWidthDp.coerceAtLeast(0f) - group) / 2f
+        return start + i * (circleDp + gapDp) + circleDp / 2f
     }
 }
 
@@ -133,8 +148,18 @@ private val FilterCardBg = WebColors.control(1f)
 private val TopOrbSize = 48.dp
 /** 底部类型圆钮直径。 */
 private val TypeOrbSize = 48.dp
+/** 底部 4 个类型圆钮的间距（与 DrawerGeometry.TYPE_GAP_DP 一致）。 */
+private val TypeGap = DrawerGeometry.TYPE_GAP_DP.dp
 /** 面板左右内距。 */
 private val PanelPadH = 16.dp
+/** 已选条件栏的固定高度（2 行胶囊）：没有已选条件时也留白，避免标签列表高度随选中情况跳动。 */
+private val SelectedBarHeight = 62.dp
+
+/** 标签选项配色：卡片底 #262B33 上要能一眼看清胶囊边界与选中态。 */
+private val ChipBg = Color(0xFF353C4B)
+private val ChipBorder = Color(0xFF4C566B)
+private val ChipText = Color(0xFFF3F5F9)
+private val ChipCount = Color(0xFFAEB7C6)
 
 private fun filterTypeLabel(type: String): String =
     SIDE_FILTERS.firstOrNull { it.type == type }?.label ?: "标签"
@@ -275,24 +300,27 @@ fun SideDrawer(
                     ) { tint, modifier -> SideIcon("settings", tint, modifier) }
                 }
 
-                // ---- 2. 已选条件（最多 5 个）：空的时候整行不占位 ----
+                // ---- 2. 已选条件（最多 5 个）：固定占位，空着也不塌，标签列表高度不跟着变 ----
                 val selected = LibraryState.conds
-                if (selected.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        selected.forEach { cond ->
-                            SelectedCondChip(
-                                text = "${filterTypeLabel(cond.type)}: ${cond.value}",
-                                onClick = { onToggleCond(cond) },
-                            )
+                Spacer(Modifier.height(8.dp))
+                Box(modifier = Modifier.fillMaxWidth().height(SelectedBarHeight)) {
+                    if (selected.isNotEmpty()) {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            selected.forEach { cond ->
+                                SelectedCondChip(
+                                    text = "${filterTypeLabel(cond.type)}: ${cond.value}",
+                                    onClick = { onToggleCond(cond) },
+                                )
+                            }
                         }
                     }
                 }
-
                 Spacer(Modifier.height(8.dp))
 
                 // ---- 3. 筛选卡片：标签列表 / 匹配结果 + 输入栏 ----
@@ -334,30 +362,26 @@ fun SideDrawer(
                     }
                 }
 
-                // ---- 5. 底部 4 个类型圆钮：社团 / 系列 / 声优 / 标签 ----
+                // ---- 5. 底部 4 个类型圆钮：社团 / 系列 / 声优 / 标签（整组居中、间距收紧）----
                 Row(
                     modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(TypeGap, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SIDE_FILTERS.forEach { entry ->
                         val active = entry.type == activeType
-                        Box(
-                            modifier = Modifier.weight(1f),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Orb(
-                                size = TypeOrbSize,
-                                active = active,
-                                accent = accent,
-                                onAccent = onAccent,
-                                onClick = {
-                                    if (activeType != entry.type) {
-                                        activeType = entry.type
-                                        keyword = ""
-                                    }
-                                },
-                            ) { tint, modifier -> SideIcon(entry.type, tint, modifier) }
-                        }
+                        Orb(
+                            size = TypeOrbSize,
+                            active = active,
+                            accent = accent,
+                            onAccent = onAccent,
+                            onClick = {
+                                if (activeType != entry.type) {
+                                    activeType = entry.type
+                                    keyword = ""
+                                }
+                            },
+                        ) { tint, modifier -> SideIcon(entry.type, tint, modifier) }
                     }
                 }
             }
@@ -393,6 +417,8 @@ private fun FilterPanel(
         if (q.isEmpty()) emptyList() else items.filter { it.name.lowercase().contains(q) }.take(300)
     }
     val hasSelected = selectedValues.isNotEmpty()
+    // 每个类型 / 输入态用独立的滚动状态：切换类型回到顶部，不把上一类的滚动位置带过来
+    val gridState = remember(type, q.isEmpty()) { LazyGridState() }
 
     Column(
         modifier = modifier
@@ -402,71 +428,65 @@ private fun FilterPanel(
             .padding(10.dp),
     ) {
         if (q.isEmpty()) {
-            // 全部标签：正常从上往下排，可滚动
-            val scroll = rememberScrollState()
-            Column(
-                modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll),
-            ) {
-                if (items.isEmpty()) {
+            // 全部标签：懒加载网格（只组合可见项，切换类型不卡）；正常从上往下排
+            if (items.isEmpty()) {
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     Text(
                         "加载中…",
                         fontSize = 13.sp,
                         color = WebColors.Muted,
                         modifier = Modifier.padding(vertical = 12.dp),
                     )
-                } else {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items.forEach { item ->
-                            OptionChip(
-                                name = item.name,
-                                count = item.count,
-                                active = selectedValues.contains(item.name),
-                                accent = accent,
-                                onAccent = onAccent,
-                                onClick = { onToggle(item.name) },
-                            )
-                        }
+                }
+            } else {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Adaptive(minSize = ChipCellMin),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(items) { item ->
+                        OptionChip(
+                            name = item.name,
+                            count = item.count,
+                            active = selectedValues.contains(item.name),
+                            accent = accent,
+                            onAccent = onAccent,
+                            onClick = { onToggle(item.name) },
+                        )
                     }
                 }
             }
         } else {
-            // 匹配结果：替换上方列表，整体贴底（紧挨输入栏上方），从下往上堆
-            val scroll = rememberScrollState()
-            Box(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentAlignment = Alignment.BottomStart,
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().verticalScroll(scroll),
+            // 匹配结果：替换上方列表，reverseLayout 从下（紧挨输入栏）往上排，懒加载不卡
+            if (matches.isEmpty()) {
+                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomStart) {
+                    Text(
+                        "无匹配项",
+                        fontSize = 13.sp,
+                        color = WebColors.Muted,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                }
+            } else {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Adaptive(minSize = ChipCellMin),
+                    reverseLayout = true,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (matches.isEmpty()) {
-                        Text(
-                            "无匹配项",
-                            fontSize = 13.sp,
-                            color = WebColors.Muted,
-                            modifier = Modifier.padding(vertical = 12.dp),
+                    items(matches) { item ->
+                        OptionChip(
+                            name = item.name,
+                            count = item.count,
+                            active = selectedValues.contains(item.name),
+                            accent = accent,
+                            onAccent = onAccent,
+                            onClick = { onToggle(item.name) },
                         )
-                    } else {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            matches.forEach { item ->
-                                OptionChip(
-                                    name = item.name,
-                                    count = item.count,
-                                    active = selectedValues.contains(item.name),
-                                    accent = accent,
-                                    onAccent = onAccent,
-                                    onClick = { onToggle(item.name) },
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -535,7 +555,10 @@ private fun FilterPanel(
     }
 }
 
-/** 标签选项：不透明底 + 描边 + 4dp 圆角；已选中 = 强调色实底 + onPrimary 字。 */
+/**
+ * 标签选项：不透明底 + 描边 + 4dp 圆角；未选中是明显亮于卡片底的蓝灰 + 亮描边，
+ * 已选中 = 强调色实底 + onPrimary 字，两态一眼可分。
+ */
 @Composable
 private fun OptionChip(
     name: String,
@@ -547,30 +570,35 @@ private fun OptionChip(
 ) {
     Row(
         modifier = Modifier
+            .fillMaxWidth()
             .clip(ShapeItem)
-            .background(if (active) accent else panelChipBg())
-            .border(1.dp, if (active) accent else WebColors.Border, ShapeItem)
+            .background(if (active) accent else ChipBg)
+            .border(1.dp, if (active) onAccent.copy(alpha = 0.55f) else ChipBorder, ShapeItem)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 9.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Text(
             text = name,
             fontSize = 13.sp,
-            color = if (active) onAccent else WebColors.Text,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (active) onAccent else ChipText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
         Text(
             text = count.toString(),
             fontSize = 11.sp,
-            color = if (active) onAccent else WebColors.Muted,
+            color = if (active) onAccent else ChipCount,
+            maxLines = 1,
         )
     }
 }
 
-private fun panelChipBg(): Color = Color(0xFF2B2B36)
+/** 标签网格的最小列宽：328dp 内容区排 3 列（每格约 105dp），长名字省略号收尾。 */
+private val ChipCellMin = 96.dp
 
 /** 已选条件胶囊：点一下移除（与库页悬浮胶囊同一套视觉）。 */
 @Composable

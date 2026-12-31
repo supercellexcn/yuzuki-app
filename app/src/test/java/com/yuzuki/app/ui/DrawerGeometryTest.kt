@@ -42,18 +42,24 @@ class DrawerGeometryTest {
     }
 
     @Test
-    fun `对话箭头水平对准当前选中的类型按钮中心`() {
-        // 内容区宽 300dp 等分 4 格，每格 75dp，中心分别在 37.5 / 112.5 / 187.5 / 262.5
-        assertEquals(37.5f, DrawerGeometry.arrowCenterDp(0, 300f), 0.01f)
-        assertEquals(112.5f, DrawerGeometry.arrowCenterDp(1, 300f), 0.01f)
-        assertEquals(187.5f, DrawerGeometry.arrowCenterDp(2, 300f), 0.01f)
-        assertEquals(262.5f, DrawerGeometry.arrowCenterDp(3, 300f), 0.01f)
+    fun `对话箭头水平对准当前选中的类型按钮中心且整组居中`() {
+        // 内容区宽 328dp（360 屏 − 左右内距 32），4 × 48dp 按钮 + 3 × 20dp 间距 = 252dp 整组居中
+        // 起点 (328 − 252) / 2 = 38，圆心依次 62 / 130 / 198 / 266
+        assertEquals(62f, DrawerGeometry.arrowCenterDp(0, 328f), 0.01f)
+        assertEquals(130f, DrawerGeometry.arrowCenterDp(1, 328f), 0.01f)
+        assertEquals(198f, DrawerGeometry.arrowCenterDp(2, 328f), 0.01f)
+        assertEquals(266f, DrawerGeometry.arrowCenterDp(3, 328f), 0.01f)
+        // 整组关于行中心对称：首尾圆心之和 = 行宽
+        val first = DrawerGeometry.arrowCenterDp(0, 328f)
+        val last = DrawerGeometry.arrowCenterDp(3, 328f)
+        assertEquals(328f, first + last, 0.01f)
         // 越界下标夹到首 / 尾，不会把箭头画出面板
-        assertEquals(37.5f, DrawerGeometry.arrowCenterDp(-1, 300f), 0.01f)
-        assertEquals(262.5f, DrawerGeometry.arrowCenterDp(9, 300f), 0.01f)
-        // 按 360dp 屏的实际内容区（面板 360 − 左右内距 32 = 328）验证第 1 个按钮
-        val rowWidth = DrawerGeometry.panelWidthDp(360f) - 32f
-        assertEquals(328f, rowWidth, 0.01f)
-        assertEquals(41f, DrawerGeometry.arrowCenterDp(0, rowWidth), 0.01f)
+        assertEquals(62f, DrawerGeometry.arrowCenterDp(-1, 328f), 0.01f)
+        assertEquals(266f, DrawerGeometry.arrowCenterDp(9, 328f), 0.01f)
+        // 按钮组宽度 = 4 × 48 + 3 × 20 = 252，明显窄于整行（间距收紧、更靠中间）
+        val group = DrawerGeometry.TYPE_COLUMNS * DrawerGeometry.CIRCLE_DP +
+            (DrawerGeometry.TYPE_COLUMNS - 1) * DrawerGeometry.TYPE_GAP_DP
+        assertEquals(252f, group, 0.01f)
+        assertTrue(group < 328f)
     }
 }

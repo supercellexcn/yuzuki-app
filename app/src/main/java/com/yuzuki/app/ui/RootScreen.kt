@@ -235,7 +235,7 @@ fun RootScreen(
     // 防误触：列表纵向滑动时手指难免带一点横向抖动，所以必须"向右位移明显大于纵向位移"
     // 才拉起侧栏；已经上手拖侧栏后若纵向分量转为占主导，立刻回弹并放弃这次手势。
     val drawerObserve = Modifier.pointerInput(pagerState, playState.fullscreen, overlayRoute, LibraryState.randomMode) {
-        val startSlop = 16.dp.toPx()      // 起手门槛（≈48px），轻微抖动不会触发
+        val startSlop = 8.dp.toPx()      // 起手防抖门槛（≈24px）：旧版 16dp 拖半天才见抽屉动，显得不跟手
         val verticalSlop = 24.dp.toPx()
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
