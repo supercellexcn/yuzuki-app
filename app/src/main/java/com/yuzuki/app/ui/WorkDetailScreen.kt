@@ -482,7 +482,12 @@ private fun WorkCover(
 ) {
     Box(modifier = modifier) {
         if (work.coverUrl.isNotBlank()) {
-            RemoteImage(url = coverUrl, modifier = Modifier.fillMaxSize())
+            // 原图比例不一定是 1:1：Fit 完整显示封面，留白由外层 #0D0F12 底色承接
+            RemoteImage(
+                url = coverUrl,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+            )
         } else {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(work.rjCode, fontSize = 15.sp, color = WebColors.Muted)
