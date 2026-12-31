@@ -11,12 +11,15 @@ import org.junit.Test
 class DrawerGeometryTest {
 
     @Test
-    fun `滑入基准宽度按屏宽比例`() {
-        // 360dp 屏 → 288dp（360 × 0.8）
-        assertEquals(288f, DrawerGeometry.swipeDp(360f), 0.01f)
+    fun `滑入基准宽度与面板等宽，面板 1 比 1 跟手`() {
+        // 360dp 屏：基准宽 = 360 × 1.0 = 360dp（与整屏宽面板等宽）
+        assertEquals(360f, DrawerGeometry.swipeDp(360f), 0.01f)
+        // 位移基准与面板宽必须相等，否则面板会比手指多走一截（旧版 0.8 基准 = 1.25 倍速）
+        assertEquals(DrawerGeometry.panelWidthDp(360f), DrawerGeometry.swipeDp(360f), 0.01f)
+        assertEquals(DrawerGeometry.panelWidthDp(600f), DrawerGeometry.swipeDp(600f), 0.01f)
         // 极窄屏按 240dp 兜底，避免滑一点点就全开
-        assertEquals(192f, DrawerGeometry.swipeDp(240f), 0.01f)
-        assertEquals(192f, DrawerGeometry.swipeDp(200f), 0.01f)
+        assertEquals(240f, DrawerGeometry.swipeDp(240f), 0.01f)
+        assertEquals(240f, DrawerGeometry.swipeDp(200f), 0.01f)
     }
 
     @Test

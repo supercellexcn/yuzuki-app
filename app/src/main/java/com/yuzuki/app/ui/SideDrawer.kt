@@ -74,8 +74,12 @@ import kotlin.math.roundToInt
  * 面板内自上而下：账号 / 设置圆钮 → 已选条件 → 筛选卡片（标签列表 + 输入栏）→ 对话箭头 → 4 个类型圆钮。
  */
 internal object DrawerGeometry {
-    /** 滑入 / 收起时手指位移换算成「全开」的基准宽度（占屏宽比例）。 */
-    const val SWIPE_RATIO = 0.8f
+    /**
+     * 滑入 / 收起时手指位移换算成「全开」的基准宽度（占屏宽比例）。
+     * 必须与 [PANEL_RATIO] 相等：面板的位移量 = 面板宽 × (1 − fraction)，
+     * 若基准宽度比面板窄（旧版 0.8），面板就会比手指多走一截（1.25 倍速），手感「不跟手」。
+     */
+    const val SWIPE_RATIO = 1f
     /** 抽屉面板宽度占屏宽比例：100% 屏宽（2026-12-31 按用户反馈由 88% 改为整屏）。 */
     const val PANEL_RATIO = 1f
     /** 圆钮直径：48dp 触控下限。 */
@@ -116,6 +120,11 @@ private val SIDE_FILTERS = listOf(
 
 /** 输入栏右侧清空按钮的橙色。 */
 private val ClearOrange = Color(0xFFFF8A3D)
+
+/** 抽屉面板（烟熏玻璃）的不透明度：透出底下被模糊的内容，同时压住对比度。 */
+private const val PanelGlassAlpha = 0.62f
+/** 抽屉外层的压暗强度（与旧版浮动圆一致，0.45）。 */
+private const val ScrimAlpha = 0.45f
 
 /** 筛选卡片底色：对话箭头与卡片同色，看起来是卡片底边长出来的小三角。 */
 private val FilterCardBg = WebColors.control(1f)
@@ -167,8 +176,10 @@ fun SideDrawer(
     onAfterNavigate: () -> Unit,
 ) {
     val appearance = LocalAppearance.current
-    // 面板 / 卡片必须不透明：底下是被模糊压暗的列表，半透明会让文字糊在一起
+    // 面板底：半透明烟熏玻璃 —— 底下内容随 drawerFraction 做高斯模糊，透过来就是旧版「模糊透明」的手感；
+    // 卡片 / 圆钮 / 胶囊内部仍是不透明容器，文字不会糊在背景上
     val panelSolid = WebColors.panel(appearance.navColor, 1f)
+    val panelGlass = panelSolid.copy(alpha = PanelGlassAlpha)
     val accent = MaterialTheme.colorScheme.primary
     val onAccent = MaterialTheme.colorScheme.onPrimary
 
@@ -197,8 +208,8 @@ fun SideDrawer(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            // 压暗层：跟手渐入（整屏宽面板滑入时露在左侧），文字 / 图片不会和抽屉抢视线
-            .background(Color.Black.copy(alpha = 0.45f * fraction))
+            // 压暗层：跟手渐入；面板是半透明玻璃，这一层压暗后模糊背景才透得出来又压得住文字
+            .background(Color.Black.copy(alpha = ScrimAlpha * fraction))
             // 向左拖即收起，位移实时回传给 RootScreen
             .pointerInput(swipePx) {
                 var total = 0f
@@ -228,7 +239,7 @@ fun SideDrawer(
                     .align(Alignment.CenterStart)
                     .width(panelWidth)
                     .fillMaxHeight()
-                    .background(panelSolid)
+                    .background(panelGlass)
                     // 吃掉面板空白处的点击：避免冒泡到外层 detectTapGestures 把抽屉关掉
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },

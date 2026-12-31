@@ -1590,7 +1590,10 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
 
 - 旧版是贴底浮动圆组 + 点筛选圆再弹 `ModalBottomSheet`；现按用户草图改为**左侧全高抽屉面板**
   （`ui/SideDrawer.kt` 重写），宽 `DrawerGeometry.panelWidthDp()` = **100% 屏宽**（同日反馈由 88% 改为整屏，
-  故不再有右侧压暗区，靠左拖 / 系统返回收起），不透明底。外层压暗 + 内容模糊沿用 `drawerFraction`。
+  故不再有右侧压暗区，靠左拖 / 系统返回收起）；`SWIPE_RATIO` 同步改为 1.0，面板位移量与手指 1:1 跟手
+  （旧版 0.8 基准 + 整屏宽面板 = 面板 1.25 倍速，手感不跟手）。面板底为**半透明烟熏玻璃**
+  （`panelSolid` α=0.62 + 外层压暗 0.45 + `RootScreen` 内容 `blur(14dp × fraction)`），
+  保留旧版「模糊透明」的手感；卡片 / 圆钮 / 胶囊内部仍是不透明容器。
 - 面板自上而下：① 顶部左右两个 48dp 圆钮 = 账号（首字母，点开改密 / 服务地址 / 退出）/ 设置；
   ② 已选条件 `FlowRow`（读 `LibraryState.conds`，最多 5 个，点一下移除；为空时整行不占位）；
   ③ 筛选卡片（`weight(1f)`，圆角不透明）：上部为当前类型的标签列表（带数量、已选实底高亮），
@@ -1607,6 +1610,7 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   `DrawerGeometry` 改为 `panelWidthDp` / `arrowCenterDp` / 48dp 圆钮常量，`DrawerGeometryTest` 同步重写。
 - 验证：`:app:compileDebugKotlin` 与 `:app:testDebugUnitTest`（222 例）通过；未截图，真机交互由用户自测。
   随后按反馈修正（0.2.45）：面板改 100% 屏宽、对话小三角改与筛选卡片同色、去掉类型圆钮右上角角标。
+  再修正（0.2.46）：滑入基准宽改 1.0 修正 1.25 倍速不跟手，面板底改半透明烟熏玻璃恢复模糊透明。
 
 ## 已知限制
 
