@@ -278,8 +278,8 @@ fun WorkDetailScreen(
             // LazyColumn 铺满整卡并把首项留出封面高度，信息与文件在封面下面滚动，
             // 上滑时内容从封面底下穿过去、被不透明的封面挡住。
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                // 封面高度随原图比例，不留黑边：宽图下方直接接作品信息，可展示更多内容
-                val coverHeight = maxWidth * coverAspect.coerceIn(0.1f, 10f)
+                // 封面高度随原图比例（宽 / (宽/高)），不留黑边；下方直接接作品信息
+                val coverHeight = maxWidth / coverAspect.coerceIn(0.1f, 10f)
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
