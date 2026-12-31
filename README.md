@@ -1562,6 +1562,10 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   截图确认：圆环底灰 `#33333C` + 已播放紫段（12 点顺时针，1:48/4:41 ≈ 38%）、圆内三角与
   `state.playing` 一致；未做点击 / 滑动等交互测试（真机由用户自测）。
 
+- 封面完整显示（`fix/cover-fit`）：详情页 `WorkCover`（160dp 小封面与随机卡片通栏大封面）与
+  播放页顶部方形封面原用 `ContentScale.Crop`，非 1:1 原图会被裁边；改为 `ContentScale.Fit` 完整展示，
+  详情页留白沿用 `#0D0F12` 底色，播放页留白透出背后模糊底图。列表缩略图与播放页装饰性模糊背景不改。
+
 ## 已知限制
 
 - 仅家中 WiFi 可用；离开 WiFi 只能看离线缓存内容；明文 HTTP 的 token 在局域网可被嗅探。
