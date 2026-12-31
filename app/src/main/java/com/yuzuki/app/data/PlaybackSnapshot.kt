@@ -31,6 +31,7 @@ data class PlaybackSnapshot(
         releaseDate = "",
         series = "",
         salesCount = null,
+        price = null,
         playCount = 0,
         fileCount = queue.size,
         folderPath = "",

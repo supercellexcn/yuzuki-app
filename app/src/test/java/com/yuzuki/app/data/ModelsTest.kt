@@ -33,6 +33,18 @@ class ModelsTest {
     }
 
     @Test
+    fun price按后端字段解析null与免费零值() {
+        val free = Models.work(JSONObject("""{"rj_code":"RJ1","price":0}"""))
+        assertEquals(0, free.price)
+        val paid = Models.work(JSONObject("""{"rj_code":"RJ2","price":1980}"""))
+        assertEquals(1980, paid.price)
+        val missing = Models.work(JSONObject("""{"rj_code":"RJ3","price":null}"""))
+        assertNull(missing.price)
+        val absent = Models.work(JSONObject("""{"rj_code":"RJ4"}"""))
+        assertNull(absent.price)
+    }
+
+    @Test
     fun 行尾扩展名去点大写且可回退文件名后缀() {
         assertEquals("WAV", file(filename = "01 - 场景.wav", ext = "wav").extLabel)
         // 服务端带前导点 / 大写 / 空格都要归一

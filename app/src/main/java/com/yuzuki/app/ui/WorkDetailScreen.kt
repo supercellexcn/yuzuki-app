@@ -79,6 +79,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -86,6 +87,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -463,26 +465,59 @@ private fun HeaderCard(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        // 宽度固定 160dp，高度按封面原图比例自适应，不再用 160×160 方框留黑边
-        WorkCover(
-            work = work,
-            coverUrl = coverUrl,
-            favored = favored,
-            onToggleWorkFav = onToggleWorkFav,
-            onCoverSize = onCoverSize,
-            modifier = Modifier
-                .width(160.dp)
-                .aspectRatio(coverAspect.coerceIn(0.1f, 10f))
-                .clip(CoverShape)
-                .background(Color(0xFF0D0F12)),
-        )
+        // 封面在左（固定 160dp 宽、高度按原图比例自适应），
+        // 发售日 / 销量 / 售价 / 播放次数 收到封面右侧，不再在信息区各占一行。
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            WorkCover(
+                work = work,
+                coverUrl = coverUrl,
+                favored = favored,
+                onToggleWorkFav = onToggleWorkFav,
+                onCoverSize = onCoverSize,
+                modifier = Modifier
+                    .width(160.dp)
+                    .aspectRatio(coverAspect.coerceIn(0.1f, 10f))
+                    .clip(CoverShape)
+                    .background(Color(0xFF0D0F12)),
+            )
+            StatsColumn(
+                work = work,
+                modifier = Modifier.weight(1f),
+            )
+        }
         HeaderInfo(
             work = work,
             actorBg = actorBg,
             genreBg = genreBg,
             onCond = onCond,
             onToggleFav = onToggleFav,
+            includeStats = false,
         )
+    }
+}
+
+/** 封面右侧的元信息列：发售日 / 销量 / 售价 / 播放次数；缺省项不占位。 */
+@Composable
+private fun StatsColumn(work: Work, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (work.releaseDate.isNotBlank()) MetaTextRow("发售日", work.releaseDate)
+        work.salesCount?.let { MetaTextRow("销量", "%,d".format(it)) }
+        work.price?.let { MetaTextRow("售价", formatPrice(it)) }
+        if (work.playCount > 0) MetaTextRow("播放次数", "%,d".format(work.playCount))
+    }
+}
+
+/** 售价口径与网页端一致：0 = 免费，其余「N 日元」。 */
+private fun formatPrice(price: Int): String =
+    if (price == 0) "免费" else "%,d 日元".format(price)
+
+@Composable
+private fun MetaTextRow(label: String, value: String) {
+    MetaRow(label) {
+        Text(value, fontSize = 15.sp, color = WebColors.Text)
     }
 }
 
@@ -531,7 +566,10 @@ private fun WorkCover(
     }
 }
 
-/** 作品信息块（标题 + 社团 / 发售日 / 系列 / 销量 / 声优 / 类型）：详情弹框与随机卡片共用。 */
+/**
+ * 作品信息块（标题 + 社团 / 系列 / 声优 / 类型；随机卡片另带发售日 / 销量 / 售价 / 播放次数）：
+ * 详情弹框与随机卡片共用。
+ */
 @Composable
 private fun HeaderInfo(
     work: Work,
@@ -540,6 +578,7 @@ private fun HeaderInfo(
     onCond: (FilterCond) -> Unit,
     onToggleFav: (String, String, String) -> Unit,
     modifier: Modifier = Modifier,
+    includeStats: Boolean = true,
 ) {
     // .info: gap 8；标题 margin-bottom 6 → 用 padding 补 6
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -579,10 +618,9 @@ private fun HeaderInfo(
             }
         }
 
-        if (work.releaseDate.isNotBlank()) {
-            MetaRow("发售日") {
-                Text(work.releaseDate, fontSize = 15.sp, color = WebColors.Text)
-            }
+        // 详情页已挪到封面右侧（includeStats = false）；随机推荐卡片没有左右分栏，仍排在信息区
+        if (includeStats && work.releaseDate.isNotBlank()) {
+            MetaTextRow("发售日", work.releaseDate)
         }
 
         if (work.series.isNotBlank()) {
@@ -596,10 +634,10 @@ private fun HeaderInfo(
             }
         }
 
-        if (work.salesCount != null) {
-            MetaRow("销量") {
-                Text("%,d".format(work.salesCount), fontSize = 15.sp, color = WebColors.Text)
-            }
+        if (includeStats) {
+            work.salesCount?.let { MetaTextRow("销量", "%,d".format(it)) }
+            work.price?.let { MetaTextRow("售价", formatPrice(it)) }
+            if (work.playCount > 0) MetaTextRow("播放次数", "%,d".format(work.playCount))
         }
 
         if (work.actors.isNotEmpty()) {
@@ -618,7 +656,8 @@ private fun HeaderInfo(
         }
 
         if (work.tags.isNotEmpty()) {
-            MetaRow("类型") {
+            // 类型标签允许重排：按实测宽度求最少行数，行内长标签在前、短标签填缝
+            PackedMetaRow("类型") {
                 work.tags.forEach { tag ->
                     FavableTag(
                         text = tag.name,
@@ -645,6 +684,66 @@ private fun MetaRow(label: String, content: @Composable () -> Unit) {
     ) {
         Text(label, fontSize = 15.sp, color = WebColors.Muted)
         content()
+    }
+}
+
+/**
+ * 可重排的标签行：一次测量后按 [ChipPacking.packOrdered] 摆放。
+ * 首行行首是标签文字，第一行可用宽度扣除标签；换行后的行从行首开始。
+ */
+@Composable
+private fun PackedMetaRow(label: String, content: @Composable () -> Unit) {
+    Layout(
+        content = {
+            Text(label, fontSize = 15.sp, color = WebColors.Muted)
+            content()
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val gapPx = 8.dp.roundToPx()
+        val rowGapPx = 6.dp.roundToPx()
+        val labelPlaceable = measurables.first().measure(Constraints())
+        val chips = measurables.drop(1).map { it.measure(Constraints(maxWidth = constraints.maxWidth)) }
+        val maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else Int.MAX_VALUE
+        val rows = if (chips.isEmpty()) emptyList() else ChipPacking.packOrdered(
+            widths = chips.map { it.width },
+            maxWidth = maxWidth,
+            gap = gapPx,
+            firstRowExtra = labelPlaceable.width + gapPx,
+        )
+        if (rows.isEmpty()) {
+            return@Layout layout(labelPlaceable.width, labelPlaceable.height) {
+                labelPlaceable.placeRelative(0, 0)
+            }
+        }
+        val rowHeights = rows.mapIndexed { r, row ->
+            maxOf(
+                if (r == 0) labelPlaceable.height else 0,
+                row.maxOfOrNull { chips[it].height } ?: 0,
+            )
+        }
+        val totalHeight = rowHeights.sum() + rowGapPx * (rows.size - 1).coerceAtLeast(0)
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else
+            rows.maxOf { row ->
+                row.sumOf { chips[it].width } + gapPx * (row.size - 1).coerceAtLeast(0)
+            } + labelPlaceable.width + gapPx
+        layout(width, totalHeight) {
+            var y = 0
+            rows.forEachIndexed { r, row ->
+                val rowHeight = rowHeights[r]
+                var x = 0
+                if (r == 0) {
+                    labelPlaceable.placeRelative(0, y + (rowHeight - labelPlaceable.height) / 2)
+                    x = labelPlaceable.width + gapPx
+                }
+                row.forEach { idx ->
+                    val chip = chips[idx]
+                    chip.placeRelative(x, y + (rowHeight - chip.height) / 2)
+                    x += chip.width + gapPx
+                }
+                y += rowHeight + rowGapPx
+            }
+        }
     }
 }
 

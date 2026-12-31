@@ -15,6 +15,8 @@ data class Work(
     val releaseDate: String,
     val series: String,
     val salesCount: Int?,
+    /** 发售价格（日元）；null = 没抓到，0 = 免费。 */
+    val price: Int?,
     val playCount: Int,
     val fileCount: Int,
     val folderPath: String,
@@ -256,6 +258,8 @@ object Models {
         releaseDate = o.optString("release_date", ""),
         series = o.optString("series", ""),
         salesCount = o.opt("sales_count")?.takeIf { it != JSONObject.NULL }
+            ?.let { runCatching { it.toString().toDouble().toInt() }.getOrNull() },
+        price = o.opt("price")?.takeIf { it != JSONObject.NULL }
             ?.let { runCatching { it.toString().toDouble().toInt() }.getOrNull() },
         playCount = o.optInt("play_count", 0),
         fileCount = o.optInt("file_count", 0),

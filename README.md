@@ -1568,6 +1568,22 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   播放页封面宽度撑满屏幕、高度按比例自适应（竖图超高时等比缩小到可用高度）。图片尺寸经
   `RemoteImage(onBitmapSize)` 回传，首帧优先读 `ImageCache.peek` 避免跳动。列表缩略图与播放页装饰性模糊背景不改。
 
+**详情页元信息右置 + 类型标签最优换行（2026-12-31，分支 `feat/detail-meta-layout`）**
+
+- 详情页 `HeaderCard`：封面（160dp 宽、按原图比例）与右侧 `StatsColumn` 并排，右侧纵向列出
+  **发售日 → 销量 → 售价 → 播放次数**，缺省项不占位（播放次数沿用卡片口径 >0 才显示）；
+  原信息区不再重复展示这四项（`HeaderInfo(includeStats = false)`），标题 / 社团 / 系列 / 声优 / 类型仍在其下。
+  随机推荐卡片没有左右分栏空间，`includeStats = true` 仍把四项留在封面下方。
+- `Work` 新增 `price: Int?`，解析后端已有 `price` 字段：`null` 不显示、`0` 显示「免费」、
+  其余显示「%,d 日元」（与 web `formatPrice` 一致）。
+- 类型标签行改用 `PackedMetaRow`（自定义 `Layout`）：一次测量后调 `ChipPacking.packOrdered`，
+  求**行数最少**的排布（行数相同再让各行剩余宽度平方和最小），首行扣除「类型」标签宽度；
+  行内长标签在前、短标签在后填缝。≤8 个标签走精确解，更多时退回「宽度降序 + 顺序贪心」。
+- 验证：`:app:testDebugUnitTest` **221 例全过、0 失败**（新增 `ChipPacking` 5 例 + `ModelsTest` 1 例）；
+  `:app:assembleRelease` 通过，版本 `0.2.42`。产物 `yuzuki-0.2.42-1231-2037.apk` + `yuzuki-latest.apk`
+  已发布到 `//192.168.5.4/FileTemp`（sha256 `9f16daab…`，10 752 502 字节），
+  并 `adb install -r` 到 `192.168.5.12:40053`（Success；只安装，未启动、未做界面测试）。
+
 ## 已知限制
 
 - 仅家中 WiFi 可用；离开 WiFi 只能看离线缓存内容；明文 HTTP 的 token 在局域网可被嗅探。

@@ -88,6 +88,127 @@ object ChipPacking {
             .sortedBy { row -> row.first() }
     }
 
+    /** 可调顺序的最优解项数上限：再多走「长标签优先」顺序贪心。 */
+    const val MAX_ORDER_EXACT = 8
+
+    /**
+     * 详情页「类型」行的标签重排：可以改变标签顺序，求**行数最少**的排布。
+     *
+     * 与 [pack] 不同，本函数允许打乱输入顺序 —— 每行内按实测宽度从长到短排列
+     * （长标签在前、短标签填缝），行数相同再看各行剩余宽度平方和是否更均衡。
+     * [firstRowExtra] 是首行行首被「类型」标签占掉的宽度（含标签后的间距），
+     * 第一行容量相应变小，其余行仍是整行容量。
+     *
+     * @return 每行一组原始下标（行内已按宽度降序）；项数超过 [MAX_ORDER_EXACT] 时
+     *         退回「全量按宽度降序 + 顺序贪心」，仍保证覆盖每一项。
+     */
+    fun packOrdered(
+        widths: List<Int>,
+        maxWidth: Int,
+        gap: Int,
+        firstRowExtra: Int = 0,
+    ): List<List<Int>> {
+        if (widths.isEmpty()) return emptyList()
+        val extra = firstRowExtra.coerceAtLeast(0)
+        if (maxWidth >= Int.MAX_VALUE / 2) {
+            // 宽度不受限：一行摆完，行内仍按长到短排
+            return listOf(widths.indices.sortedWith(
+                compareByDescending<Int> { widths[it] }.thenBy { it },
+            ))
+        }
+        if (maxWidth <= 0) return widths.indices.map { listOf(it) }
+        if (widths.size > MAX_ORDER_EXACT) return greedyLongFirst(widths, maxWidth, gap, extra)
+
+        val best = ArrayList<ArrayList<Int>>()
+        var bestRows = Int.MAX_VALUE
+        var bestCost = Long.MAX_VALUE
+        val current = ArrayList<ArrayList<Int>>()
+
+        fun rowWidth(row: List<Int>, first: Boolean): Int {
+            if (row.isEmpty()) return 0
+            var sum = if (first) extra else 0
+            row.forEachIndexed { i, idx ->
+                if (i > 0) sum += gap
+                sum += widths[idx]
+            }
+            return sum
+        }
+
+        fun search(index: Int) {
+            if (current.size > bestRows) return
+            if (index == widths.size) {
+                var cost = 0L
+                current.forEachIndexed { r, row ->
+                    val rest = (maxWidth - rowWidth(row, r == 0)).toLong()
+                    cost += rest * rest
+                }
+                if (current.size < bestRows || cost < bestCost) {
+                    bestRows = current.size
+                    bestCost = cost
+                    best.clear()
+                    current.forEach { best.add(ArrayList(it)) }
+                }
+                return
+            }
+
+            val need = widths[index]
+            val rowCount = current.size
+            for (i in 0 until rowCount) {
+                val row = current[i]
+                val used = rowWidth(row, i == 0)
+                val next = if (row.isEmpty()) need else used + gap + need
+                if (next <= maxWidth) {
+                    row.add(index)
+                    search(index + 1)
+                    row.removeAt(row.size - 1)
+                }
+            }
+            // 单独开一行：已有一行以上时不再受首行 extra 限制
+            current.add(arrayListOf(index))
+            search(index + 1)
+            current.removeAt(current.size - 1)
+        }
+
+        search(0)
+
+        // 行内长标签在前；首行保持第一（它带着「类型」标签的缩进），其余行保持生成顺序
+        return best.map { row ->
+            row.sortedWith(compareByDescending<Int> { widths[it] }.thenBy { it })
+        }
+    }
+
+    /** [packOrdered] 的超上限兜底：全部标签按宽度降序，再顺序贪心换行。 */
+    private fun greedyLongFirst(
+        widths: List<Int>,
+        maxWidth: Int,
+        gap: Int,
+        firstRowExtra: Int,
+    ): List<List<Int>> {
+        val order = widths.indices.sortedWith(
+            compareByDescending<Int> { widths[it] }.thenBy { it },
+        )
+        val rows = mutableListOf<MutableList<Int>>()
+        var rowWidth = 0
+        order.forEach { index ->
+            val w = widths[index]
+            val row = rows.lastOrNull()
+            if (row == null) {
+                rows.add(mutableListOf(index))
+                rowWidth = firstRowExtra + w
+                return@forEach
+            }
+            val need = rowWidth + gap + w
+            if (need > maxWidth) {
+                rows.add(mutableListOf(index))
+                rowWidth = w
+            } else {
+                row.add(index)
+                rowWidth = need
+            }
+        }
+        return rows
+    }
+
     /** 原顺序贪心换行（旧行为），也用于项数超过 [MAX_EXACT] 的兜底。 */
     fun greedy(widths: List<Int>, maxWidth: Int, gap: Int): List<List<Int>> {
         if (widths.isEmpty()) return emptyList()
