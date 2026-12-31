@@ -154,6 +154,12 @@ fun FullscreenPlayer(
     }
     val work = detailWork ?: item?.work
     val workFav = item != null && FavoritesState.workRjs.contains(item.rj)
+    // 封面宽高比：前景封面按它「宽撑满、高自适应」；缓存命中时首帧即正确
+    val coverUrl = item?.let { AppContainer.api.coverUrl(it.rj) }
+    var coverAspect by remember(coverUrl) {
+        val bmp = coverUrl?.let { ImageCache.peek(it) }
+        mutableStateOf(if (bmp != null && bmp.height > 0) bmp.width.toFloat() / bmp.height else 1f)
+    }
 
     // 播放页是横向 Pager 的一页：翻页手势由 Pager 统一接管（跟手），
     // 页面自身不再识别横滑，避免和 Pager 抢手势。
@@ -167,9 +173,9 @@ fun FullscreenPlayer(
 
         // ---- 背景：当前封面裁剪放大 + 模糊 + 压暗 ----
         // 纯装饰层，不承载任何文字与控件，因此不影响内容清晰度。
-        if (item != null) {
+        if (item != null && coverUrl != null) {
             RemoteImage(
-                url = AppContainer.api.coverUrl(item.rj),
+                url = coverUrl,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -200,26 +206,32 @@ fun FullscreenPlayer(
         // 背景（封面模糊 + 渐变）铺满整块内容区，一直延伸到状态栏后面；
         // 控件与文字在这一层用 statusBarsPadding 避让，做到"背景沉浸、内容不挡"。
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
-            // ---- 封面：1:1 正方形，宽度撑满，居中，无上下色块 ----
+            // ---- 封面：宽度撑满屏幕，高度按原图比例自适应，不裁剪不变形 ----
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                if (item == null) {
+                if (item == null || coverUrl == null) {
                     Text("未开始播放", fontSize = 16.sp, color = WebColors.Muted)
                 } else {
-                    val side = minOf(maxWidth, maxHeight)
+                    val aspect = coverAspect.coerceIn(0.1f, 10f)
+                    val fullH = maxWidth / aspect
+                    // 常规情况宽 = 可用宽度；竖图超高时按可用高度等比缩小，保持完整不溢出
+                    val w = if (fullH <= maxHeight) maxWidth else maxHeight * aspect
+                    val h = if (fullH <= maxHeight) fullH else maxHeight
                     RemoteImage(
-                        url = AppContainer.api.coverUrl(item.rj),
+                        url = coverUrl,
                         modifier = Modifier
-                            .size(side)
+                            .size(w, h)
                             .clip(RoundedCornerShape(6.dp)),
-                        // 完整显示封面，不裁剪；留白处透出背后的模糊底图
                         contentScale = ContentScale.Fit,
                         placeholder = Color.Transparent,
+                        onBitmapSize = { cw, ch ->
+                            if (cw > 0 && ch > 0) coverAspect = cw.toFloat() / ch
+                        },
                     )
                 }
             }

@@ -27,6 +27,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -209,6 +210,15 @@ fun WorkDetailScreen(
     val work = data?.work
     val files = data?.files.orEmpty()
     val fav = FavoritesState.workRjs.contains(rj)
+    // 封面原图宽高比：容器按它定形，避免 Fit 留黑边（缓存命中时首帧即正确）
+    val coverUrl = AppContainer.api.coverUrl(rj)
+    var coverAspect by remember(coverUrl) {
+        val bmp = ImageCache.peek(coverUrl)
+        mutableStateOf(if (bmp != null && bmp.height > 0) bmp.width.toFloat() / bmp.height else 1f)
+    }
+    val onCoverSize: (Int, Int) -> Unit = { w, h ->
+        if (w > 0 && h > 0) coverAspect = w.toFloat() / h
+    }
     // 图片查看器：只在「被点图片的同一目录」内左右切换（web openImage）
     val images = files.filter { !it.isDir && it.kind == "image" }
     // 播放候选池：整棵文件树的可播放项。真正的队列由 PlaybackController 按「被点文件所在目录」
@@ -268,7 +278,8 @@ fun WorkDetailScreen(
             // LazyColumn 铺满整卡并把首项留出封面高度，信息与文件在封面下面滚动，
             // 上滑时内容从封面底下穿过去、被不透明的封面挡住。
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                val coverHeight = maxWidth
+                // 封面高度随原图比例（宽 / (宽/高)），不留黑边；下方直接接作品信息
+                val coverHeight = maxWidth / coverAspect.coerceIn(0.1f, 10f)
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -326,9 +337,10 @@ fun WorkDetailScreen(
                 // ① 大封面：固定压在最上层，滚动内容从它下面穿过并被挡住；双击封面收藏 / 取消收藏
                 WorkCover(
                     work = work,
-                    coverUrl = AppContainer.api.coverUrl(rj),
+                    coverUrl = coverUrl,
                     favored = fav,
                     onToggleWorkFav = { scope.launch { FavoritesState.toggleWorkWithToast(rj) } },
+                    onCoverSize = onCoverSize,
                     modifier = Modifier
                         .pointerInput(rj) {
                             detectTapGestures(onDoubleTap = { onDoubleTapFavorite() })
@@ -349,7 +361,9 @@ fun WorkDetailScreen(
                 item(key = "header") {
                     HeaderCard(
                         work = work,
-                        coverUrl = AppContainer.api.coverUrl(rj),
+                        coverUrl = coverUrl,
+                        coverAspect = coverAspect,
+                        onCoverSize = onCoverSize,
                         favored = fav,
                         actorBg = actorBg,
                         genreBg = genreBg,
@@ -433,6 +447,8 @@ fun WorkDetailScreen(
 private fun HeaderCard(
     work: Work,
     coverUrl: String,
+    coverAspect: Float,
+    onCoverSize: (Int, Int) -> Unit,
     favored: Boolean,
     actorBg: Color,
     genreBg: Color,
@@ -447,14 +463,16 @@ private fun HeaderCard(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        // .cover: 160×160（≤640px）/ radius 10 / 底色 #0d0f12 / FavoriteStar 6,6 30×30
+        // 宽度固定 160dp，高度按封面原图比例自适应，不再用 160×160 方框留黑边
         WorkCover(
             work = work,
             coverUrl = coverUrl,
             favored = favored,
             onToggleWorkFav = onToggleWorkFav,
+            onCoverSize = onCoverSize,
             modifier = Modifier
-                .size(160.dp)
+                .width(160.dp)
+                .aspectRatio(coverAspect.coerceIn(0.1f, 10f))
                 .clip(CoverShape)
                 .background(Color(0xFF0D0F12)),
         )
@@ -469,8 +487,8 @@ private fun HeaderCard(
 }
 
 /**
- * 封面（含左上角收藏星）：详情弹框用 160dp 方图；
- * 随机推荐卡片用通栏正方形大图（调用方传 `fillMaxWidth().aspectRatio(1f)`）。
+ * 封面（含左上角收藏星）：尺寸由调用方按图片宽高比决定；
+ * 随机推荐卡片用通栏大图，详情弹框用 160dp 宽的自适应图。
  */
 @Composable
 private fun WorkCover(
@@ -479,14 +497,16 @@ private fun WorkCover(
     favored: Boolean,
     onToggleWorkFav: () -> Unit,
     modifier: Modifier = Modifier,
+    onCoverSize: (Int, Int) -> Unit = { _, _ -> },
 ) {
     Box(modifier = modifier) {
         if (work.coverUrl.isNotBlank()) {
-            // 原图比例不一定是 1:1：Fit 完整显示封面，留白由外层 #0D0F12 底色承接
+            // 容器已按原图比例定形，Fit 完整显示且无留白；回调尺寸用于驱动该比例
             RemoteImage(
                 url = coverUrl,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
+                onBitmapSize = onCoverSize,
             )
         } else {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
