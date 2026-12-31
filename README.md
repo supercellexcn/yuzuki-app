@@ -29,7 +29,7 @@
 ```
 ui/          单 Activity + AppNav 返回栈 + RootScreen（Column：内容 weight + 底部 4 Tab 在下面）
              LibraryScreen · WorkDetailScreen · CollectionsScreen（收藏 / 历史）· SettingsScreen · PlayerUI
-             SideDrawer（浮动圆控件：4 筛选圆 + 账号 / 设置圆，固定贴底；DrawerGeometry 为纯数值几何）
+             SideDrawer（左侧抽屉面板：账号 / 设置圆钮 + 已选条件 + 筛选卡片（标签列表 / 输入栏）+ 4 类型圆钮 + 对话箭头；DrawerGeometry 为纯数值几何）
              FavableTag（详情 / 收藏共用的标签 + 内嵌收藏加减号）
              LibraryListViewModel（库页数据 / 分页 / 滚动快照；两个 Lazy 滚动 state 由 RootScreen 持有）
              FeedPull（信息流顶部下拉手势 + 纯判定）
@@ -1585,6 +1585,43 @@ ADB=.toolchain/sdk/platform-tools/adb.exe
   `:app:assembleRelease` 通过，版本 `0.2.43`。产物 `yuzuki-0.2.43-1231-2044.apk` + `yuzuki-latest.apk`
   已发布到 `//192.168.5.4/FileTemp`（sha256 `54e8cfeb…`，10 752 502 字节），
   并 `adb install -r` 到 `192.168.5.12:40053`（Success；只安装，未启动、未做界面测试）。
+
+**侧滑界面改为左侧抽屉面板（2026-12-31，分支 `feat/side-drawer-panel`）**
+
+- 旧版是贴底浮动圆组 + 点筛选圆再弹 `ModalBottomSheet`；现按用户草图改为**左侧全高抽屉面板**
+  （`ui/SideDrawer.kt` 重写），宽 `DrawerGeometry.panelWidthDp()` = **100% 屏宽**（同日反馈由 88% 改为整屏，
+  故不再有右侧压暗区，靠左拖 / 系统返回收起）；`SWIPE_RATIO` 同步改为 1.0，面板位移量与手指 1:1 跟手
+  （旧版 0.8 基准 + 整屏宽面板 = 面板 1.25 倍速，手感不跟手）。面板底为**半透明烟熏玻璃**
+  （`panelSolid` α=0.62 + 外层压暗 0.45 + `RootScreen` 内容 `blur(14dp × fraction)`），
+  保留旧版「模糊透明」的手感；卡片 / 圆钮 / 胶囊内部仍是不透明容器。
+- 面板自上而下：① 顶部左右两个 48dp 圆钮 = 账号（首字母，点开改密 / 服务地址 / 退出）/ 设置；
+  ② 已选条件 `FlowRow`（读 `LibraryState.conds`，最多 5 个，点一下移除）；**固定占位 62dp**
+  （两行胶囊的高度），没有已选条件时也留空白，避免选中 / 取消时上方区域高度跳动把标签列表顶来顶去；
+  ③ 筛选卡片（`weight(1f)`，圆角不透明）：上部为当前类型的标签列表（带数量、已选实底高亮），
+  底部为输入栏 + 右侧橙色清空按钮（**只清当前类型已选条件**，不碰输入文字；无已选项置灰）；
+  输入关键字后**替换**上方列表为匹配结果，整体贴底（紧贴输入栏上方）从下往上排方便拇指点选；
+  ④ 卡片正下方小三角箭头，**与上方筛选卡片同色**（同卡片底边长出的对话气泡），水平对准底部当前选中的类型按钮
+  （`DrawerGeometry.arrowCenterDp`）；
+  ⑤ 底部 4 个 48dp 类型圆钮（社团 / 系列 / 声优 / 标签），**整组居中、间距 20dp**（`DrawerGeometry.TYPE_GAP_DP`，
+  `arrowCenterDp` 按居中组算圆心），当前类型强调色实底；**右上角不再放数量角标**（同日反馈去掉）。
+- 交互：点标签只做 `LibraryState.addCond / removeCond`（抽屉保持打开连续多选，已选行实时更新）；
+  满 5 个时 `AppToast` 提示「最多添加 5 个筛选条件」；若抽屉在非库页打开（板块顺序被改过），
+  选中条件会同步把 Pager 切回库页。键盘弹起靠 `adjustResize` + `imePadding` 把面板内容抬到键盘上方。
+- `RootScreen`：`SideDrawer` 回调 `onApplyCond` → `onToggleCond`，新增 `panelWidth` 入参；
+  `DrawerGeometry` 改为 `panelWidthDp` / `arrowCenterDp` / 48dp 圆钮常量，`DrawerGeometryTest` 同步重写。
+- 验证：`:app:compileDebugKotlin` 与 `:app:testDebugUnitTest`（222 例）通过；未截图，真机交互由用户自测。
+  随后按反馈修正（0.2.45）：面板改 100% 屏宽、对话小三角改与筛选卡片同色、去掉类型圆钮右上角角标。
+  再修正（0.2.46）：滑入基准宽改 1.0 修正 1.25 倍速不跟手，面板底改半透明烟熏玻璃恢复模糊透明。
+  三改（0.2.47）：① 底部类型圆钮整组居中、间距收紧到 20dp；② 已选条件栏固定占位 62dp（空着也留白，
+  选 / 取消不再改变标签列表高度）；③ **切换类型卡顿**：原来标签是 `verticalScroll + FlowRow` 一次组合全部
+  （几百个标签同一帧全建一遍），改为 `LazyVerticalGrid`（`Adaptive(96dp)`，只组合可见项；匹配结果用
+  `reverseLayout = true` 保持贴底向上排），并按 `(类型, 是否输入)` 重建滚动状态；④ 库页右滑起手防抖
+  `startSlop` 由 16dp 降到 8dp（保留方向判定 `sumX > absYAcc × 1.5`）；⑤ 标签胶囊配色区分度加大：
+  未选中 `#353C4B` 底 + `#4C566B` 描边 + `#F3F5F9` 字 / `#AEB7C6` 数量，选中为强调色实底 + onPrimary 字。
+  四改（0.2.48）：标签不再用统一列宽的网格（`fillMaxWidth` + `Adaptive(96dp)`），改为「内容多宽就多宽」的
+  流式排布：`rememberChipRows` 用 `TextMeasurer` 预量每个胶囊（名字按 SemiBold 量偏保守 + 数量 + 内距）
+  再交 `ChipPacking.greedy` 分行，`LazyColumn` 每项渲染一行 `Row`（可见行才组合，仍不卡）；长名超行宽时
+  胶囊 100% 行宽、文字省略号收尾；`OptionChip` 去掉 `fillMaxWidth`。
 
 ## 已知限制
 

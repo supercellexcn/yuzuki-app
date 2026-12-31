@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yuzuki.app.data.AppContainer
 import com.yuzuki.app.data.FilterCond
+import com.yuzuki.app.data.LibraryFilterPrefs
 import com.yuzuki.app.data.MainTab
 import com.yuzuki.app.playback.PlaybackController
 import com.yuzuki.app.ui.theme.WebColors
@@ -80,10 +81,10 @@ fun RootScreen(
     var drawerFraction by remember { mutableFloatStateOf(0f) }
     var drawerOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    // 浮动圆控件的滑入基准宽度（没有面板了，只用来把手势位移换算成 0–1 的进度）
-    val drawerSwipe = DrawerGeometry.swipeDp(
-        LocalConfiguration.current.screenWidthDp.toFloat(),
-    ).dp
+    // 侧滑界面的位移基准宽度与左侧抽屉面板宽度（纯几何在 DrawerGeometry）
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
+    val drawerSwipe = DrawerGeometry.swipeDp(screenWidthDp).dp
+    val drawerPanelWidth = DrawerGeometry.panelWidthDp(screenWidthDp).dp
     val drawerSwipePx = with(LocalDensity.current) { drawerSwipe.toPx() }
 
     // 库页数据 / 滚动状态放在 Pager 之外：翻到收藏 / 播放器 / 历史再回来时位置与已翻页的数据都还在。
@@ -234,7 +235,7 @@ fun RootScreen(
     // 防误触：列表纵向滑动时手指难免带一点横向抖动，所以必须"向右位移明显大于纵向位移"
     // 才拉起侧栏；已经上手拖侧栏后若纵向分量转为占主导，立刻回弹并放弃这次手势。
     val drawerObserve = Modifier.pointerInput(pagerState, playState.fullscreen, overlayRoute, LibraryState.randomMode) {
-        val startSlop = 16.dp.toPx()      // 起手门槛（≈48px），轻微抖动不会触发
+        val startSlop = 8.dp.toPx()      // 起手防抖门槛（≈24px）：旧版 16dp 拖半天才见抽屉动，显得不跟手
         val verticalSlop = 24.dp.toPx()
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -449,6 +450,7 @@ fun RootScreen(
         SideDrawer(
             fraction = drawerFraction,
             swipeWidth = drawerSwipe,
+            panelWidth = drawerPanelWidth,
             onDragBy = { delta ->
                 drawerFraction = (drawerFraction + delta).coerceIn(0f, 1f)
                 drawerOpen = drawerFraction > 0f
@@ -466,9 +468,24 @@ fun RootScreen(
                 libraryVm.clear()
                 onLogout()
             },
-            onApplyCond = { cond ->
-                LibraryState.addCond(cond)
-                nav.replace(Route.Library)
+            onToggleCond = { cond ->
+                // 抽屉保持打开：重复点已选中的即取消；满 5 个时提示，不再静默忽略
+                when {
+                    LibraryState.conds.contains(cond) -> LibraryState.removeCond(cond)
+                    LibraryState.conds.size >= LibraryFilterPrefs.MAX_CONDS ->
+                        AppToast.show("最多添加 ${LibraryFilterPrefs.MAX_CONDS} 个筛选条件")
+                    else -> {
+                        LibraryState.addCond(cond)
+                        // 抽屉可能是在非库页（板块顺序改过）打开的：选中条件时同步切回库页，
+                        // 关掉抽屉就能看到筛选结果
+                        if (nav.current !is Route.Library ||
+                            pagerState.currentPage != pageOf(MainTab.Library)
+                        ) {
+                            nav.replace(Route.Library)
+                            scope.launch { pagerState.scrollToPage(pageOf(MainTab.Library)) }
+                        }
+                    }
+                }
             },
             onAfterNavigate = { animateDrawer(0f) },
         )

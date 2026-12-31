@@ -5,52 +5,61 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 浮动圆控件的纯几何：滑入基准宽度、固定的 FAB 尺寸（56dp 圆 / 24dp 图标 / 16dp 间距）、
- * 以及圆组**固定贴底**（底边压在底部导航栏上方 18dp，与起手高度无关）。
- *
- * 这里刻意**不**按屏宽等分圆直径：早期版本那样做，360 屏上圆会到 71dp，整行铺满，显得又大又散；
- * 现在对齐 Material 3 FAB 与主流浮动圆菜单的固定尺寸，规则由本测试钉住。
+ * 左侧抽屉面板的纯几何：滑入手势基准宽度、面板宽度（100% 屏宽）、
+ * 圆钮尺寸（48dp 触控下限）与底层对话箭头的水平对位（对准当前选中的类型按钮中心）。
  */
 class DrawerGeometryTest {
 
     @Test
-    fun `滑入基准宽度按屏宽比例`() {
-        // 360dp 屏 → 288dp（360 × 0.8）
-        assertEquals(288f, DrawerGeometry.swipeDp(360f), 0.01f)
+    fun `滑入基准宽度与面板等宽，面板 1 比 1 跟手`() {
+        // 360dp 屏：基准宽 = 360 × 1.0 = 360dp（与整屏宽面板等宽）
+        assertEquals(360f, DrawerGeometry.swipeDp(360f), 0.01f)
+        // 位移基准与面板宽必须相等，否则面板会比手指多走一截（旧版 0.8 基准 = 1.25 倍速）
+        assertEquals(DrawerGeometry.panelWidthDp(360f), DrawerGeometry.swipeDp(360f), 0.01f)
+        assertEquals(DrawerGeometry.panelWidthDp(600f), DrawerGeometry.swipeDp(600f), 0.01f)
         // 极窄屏按 240dp 兜底，避免滑一点点就全开
-        assertEquals(192f, DrawerGeometry.swipeDp(240f), 0.01f)
-        assertEquals(192f, DrawerGeometry.swipeDp(200f), 0.01f)
+        assertEquals(240f, DrawerGeometry.swipeDp(240f), 0.01f)
+        assertEquals(240f, DrawerGeometry.swipeDp(200f), 0.01f)
     }
 
     @Test
-    fun `圆直径固定为 M3 FAB 尺寸且图标为标准 24dp`() {
-        assertEquals(56f, DrawerGeometry.CIRCLE_DP, 0.01f)
-        // 56 × 0.43 ≈ 24.1dp，正好是 Material 标准图标尺寸
-        val icon = DrawerGeometry.CIRCLE_DP * DrawerGeometry.ICON_RATIO
-        assertEquals(24.08f, icon, 0.01f)
-        // 间距走 4dp 栅格
+    fun `面板宽度为整屏宽`() {
+        // 360dp 屏 → 360dp（100% 屏宽，不再留右侧压暗条）
+        assertEquals(360f, DrawerGeometry.panelWidthDp(360f), 0.01f)
+        assertEquals(600f, DrawerGeometry.panelWidthDp(600f), 0.01f)
+        // 极窄屏按 240dp 兜底
+        assertEquals(240f, DrawerGeometry.panelWidthDp(200f), 0.01f)
+    }
+
+    @Test
+    fun `圆钮为 48dp 触控下限且间距走 4dp 栅格`() {
+        assertEquals(48f, DrawerGeometry.CIRCLE_DP, 0.01f)
+        assertTrue(DrawerGeometry.CIRCLE_DP >= 48f)
+        // 48 × 0.5 = 24dp，正好是 Material 标准图标尺寸
+        assertEquals(24f, DrawerGeometry.CIRCLE_DP * DrawerGeometry.ICON_RATIO, 0.01f)
         assertEquals(0f, DrawerGeometry.GAP_DP % 4f, 0.01f)
+        assertEquals(4, DrawerGeometry.TYPE_COLUMNS)
     }
 
     @Test
-    fun `整组宽度居中且窄屏也放得下`() {
-        val group = DrawerGeometry.groupWidthDp()
-        // 4 × 56 + 3 × 16 = 272
-        assertEquals(272f, group, 0.01f)
-        // 最窄的常见屏（320dp）两侧仍各有 24dp 留白，不会贴边
-        assertTrue(group <= 320f - 2 * 24f)
-        // 竖排两行（上排 4 筛选 + 下排账号 / 设置）的总高
-        val groupHeight = DrawerGeometry.CIRCLE_DP * 2 + DrawerGeometry.GAP_DP
-        assertEquals(128f, groupHeight, 0.01f)
-    }
-
-    @Test
-    fun `圆组固定贴在导航栏上方`() {
-        // 底边 = 导航栏 65 + 固定间隙 18 = 83dp：从屏幕哪个高度划出都是这个位置
-        assertEquals(83f, DrawerGeometry.bottomPadDp(65f, 18f), 0.01f)
-        // 底边始终高于导航栏本身，圆不会被栏遮住
-        assertTrue(DrawerGeometry.bottomPadDp(65f, 18f) > 65f)
-        // 栏高变化时圆组跟着抬高，间隙保持 18dp
-        assertEquals(96f, DrawerGeometry.bottomPadDp(78f, 18f), 0.01f)
+    fun `对话箭头水平对准当前选中的类型按钮中心且整组居中`() {
+        // 内容区宽 328dp（360 屏 − 左右内距 32），4 × 48dp 按钮 + 3 × 20dp 间距 = 252dp 整组居中
+        // 起点 (328 − 252) / 2 = 38，圆心依次 62 / 130 / 198 / 266
+        assertEquals(62f, DrawerGeometry.arrowCenterDp(0, 328f), 0.01f)
+        assertEquals(130f, DrawerGeometry.arrowCenterDp(1, 328f), 0.01f)
+        assertEquals(198f, DrawerGeometry.arrowCenterDp(2, 328f), 0.01f)
+        assertEquals(266f, DrawerGeometry.arrowCenterDp(3, 328f), 0.01f)
+        // 整组关于行中心对称：首尾圆心之和 = 行宽
+        val first = DrawerGeometry.arrowCenterDp(0, 328f)
+        val last = DrawerGeometry.arrowCenterDp(3, 328f)
+        assertEquals(328f, first + last, 0.01f)
+        // 越界下标夹到首 / 尾，不会把箭头画出面板
+        assertEquals(62f, DrawerGeometry.arrowCenterDp(-1, 328f), 0.01f)
+        assertEquals(266f, DrawerGeometry.arrowCenterDp(9, 328f), 0.01f)
+        // 按钮组宽度 = 4 × 48 + 3 × 20 = 252，明显窄于整行（间距收紧、更靠中间）
+        val group = DrawerGeometry.TYPE_COLUMNS * DrawerGeometry.CIRCLE_DP +
+            (DrawerGeometry.TYPE_COLUMNS - 1) * DrawerGeometry.TYPE_GAP_DP
+        assertEquals(252f, group, 0.01f)
+        assertTrue(group < 328f)
     }
 }
